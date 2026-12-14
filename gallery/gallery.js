@@ -9,9 +9,14 @@ const branded=location.origin==='https://jeansedov.com';
 const service=branded?'https://jean-gallery-security-test.sapogbomja.chatgpt.site':'';
 const preferred=navigator.language.slice(0,2).toLowerCase();
 let lang=allowed.includes(localStorage.getItem('gallery-language'))?localStorage.getItem('gallery-language'):allowed.includes(preferred)?preferred:'es';
+window.addEventListener('hashchange',()=>location.reload());
+const partsTitle={ru:'Скачать по частям',es:'Descargar por partes',en:'Download in parts',pt:'Baixar em partes'};
+const updates={ru:'Показать новые фотографии',es:'Ver fotos nuevas',en:'Show new photos',pt:'Ver novas fotos'};
 let folders=[],currentFolder=null,photos=[],selected=new Set(),loadingGeneration=0;
 const t=key=>strings[lang][key];
-function ui(){document.documentElement.lang=lang;pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));pick('#count').textContent=t('count')(selected.size);pick('#selectAll').textContent=photos.length&&photos.every(p=>selected.has(p.id))?t('clear'):t('selectAll');pick('#downloadSelected').disabled=selected.size===0;pick('#downloadAll').disabled=photos.length===0;pick('#closeViewer').setAttribute('aria-label',t('close'));for(const button of document.querySelectorAll('.select')){const yes=selected.has(button.dataset.id);button.textContent=yes?t('selected'):t('select');button.setAttribute('aria-pressed',String(yes))}}
+function ui(){document.documentElement.lang=lang;pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));pick('#count').textContent=t('count')(selected.size)+' / '+photos.length;
+ pick('#archives h2').textContent=partsTitle[lang];
+ pick('#refresh').textContent=updates[lang];pick('#selectAll').textContent=photos.length&&photos.every(p=>selected.has(p.id))?t('clear'):t('selectAll');pick('#downloadSelected').disabled=selected.size===0;pick('#downloadAll').disabled=photos.length===0;pick('#closeViewer').setAttribute('aria-label',t('close'));for(const button of document.querySelectorAll('.select')){const yes=selected.has(button.dataset.id);button.textContent=yes?t('selected'):t('select');button.setAttribute('aria-pressed',String(yes))}}
 async function api(path){const response=await fetch(service+path,{credentials:'omit',headers:{'x-gallery-token':token},cache:'no-store',referrerPolicy:'no-referrer'});if(!response.ok)throw new Error('unavailable');return response.json()}
 function formDownload(ids){
  if(!ids.length)return;
@@ -21,7 +26,12 @@ function formDownload(ids){
   for(let i=0;i<ids.length;i+=40){
    const chunk=ids.slice(i,i+40),button=document.createElement('button');
    button.className='action';
-   button.textContent='↓ ZIP · '+(i+1)+' – '+(i+chunk.length);
+   button.textContent='↓ ZIP '+String(i/40+1).padStart(2,'0')+'    ·    '+(i+1)+' – '+(i+chunk.length);
+   if(pick('#quality').value==='original'){
+    const sizes=new Map(photos.map(p=>[p.id,p.byteSize]));
+    const mb=chunk.reduce((sum,id)=>sum+sizes.get(id),0)/1e6;
+    button.textContent+='    ·    '+Math.ceil(mb)+' MB';
+   }
    button.onclick=()=>formDownload(chunk);
    parts.append(button);
   }
@@ -35,9 +45,28 @@ function renderPhotos(){const root=pick('#photos');root.replaceChildren();imageO
  for(const photo of photos){const card=document.createElement('article');card.className='photo';const open=document.createElement('button');open.className='image-open';open.type='button';open.setAttribute('aria-label',`${t('open')}: ${photo.displayName}`);const image=document.createElement('img');image.loading='lazy';image.decoding='async';image.alt=photo.displayName||t('name');image.width=photo.width;image.height=photo.height;image.style.setProperty('--ratio',`${photo.width} / ${photo.height}`);image.dataset.id=photo.id;image.onload=()=>{if(image.naturalWidth&&image.naturalHeight)image.style.setProperty('--ratio',`${image.naturalWidth} / ${image.naturalHeight}`)};open.append(image);open.onclick=()=>showPhoto(photos.indexOf(photo));const check=document.createElement('button');check.type='button';check.className='select';check.dataset.id=photo.id;check.onclick=()=>{selected.has(photo.id)?selected.delete(photo.id):selected.add(photo.id);ui()};card.append(open,check);root.append(card);imageObserver.observe(image)}ui()}
 async function preview(id){const result=await api(`/api/share/photos/${encodeURIComponent(id)}/download?variant=preview`);const u=new URL(result.url);if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');return u.href}
 async function loadImage(image,generation){try{const src=await preview(image.dataset.id);if(generation!==loadingGeneration)return;image.loading='eager';image.src=src}catch{image.alt=`${image.alt}: ${t('error')}`}}
-async function loadFolder(id){if(id!==currentFolder)selected.clear();currentFolder=id;photos=[];renderFolders();renderPhotos();setStatus(t('loading'));try{const result=await api(`/api/share/folders/${encodeURIComponent(id)}`);if(currentFolder!==id)return;photos=result.photos.sort((a,b)=>a.displayName.localeCompare(b.displayName,lang,{numeric:true}));renderPhotos();setStatus(photos.length?'':t('empty'))}catch{setStatus(t('error'))}}
+async function loadFolder(id){
+ if(id!==currentFolder)selected.clear();
+ pick('#refresh').hidden=true;
+ currentFolder=id;photos=[];renderFolders();renderPhotos();setStatus(t('loading'));try{const result=await api(`/api/share/folders/${encodeURIComponent(id)}`);if(currentFolder!==id)return;photos=result.photos.sort((a,b)=>a.displayName.localeCompare(b.displayName,lang,{numeric:true}));const visible=new Set(photos.map(p=>p.id));
+ for(const id of selected)if(!visible.has(id))selected.delete(id);
+ renderPhotos();setStatus(photos.length?'':t('empty'))}catch{setStatus(t('error'))}}
 async function start(){ui();if(!/^[A-Za-z0-9_-]{43}$/.test(token||'')){setStatus(t('invalid'));return}setStatus(t('loading'));try{const result=await api('/api/share');folders=result.folders;renderFolders();if(folders.length)await loadFolder(folders[0].id);else setStatus(t('noFolders'))}catch{setStatus(t('invalid'))}}
 let current=0,revision=0;
+pick('#refresh').onclick=()=>loadFolder(currentFolder);
+// Avoid interrupting a visitor who is looking at photos during an upload.
+let polls=0;
+const timer=setInterval(async()=>{
+ if(++polls>40)return clearInterval(timer);
+ if(!currentFolder||document.hidden||!pick('#refresh').hidden)return;
+ const id=currentFolder;
+ try{
+  const result=await api('/api/share/folders/'+encodeURIComponent(id));
+  if(id!==currentFolder||result.photos.length<=photos.length)return;
+  if(photos.length)pick('#refresh').hidden=false;
+  else await loadFolder(id);
+ }catch{/* The next refresh retries without discarding a selection. */}
+},60000);
 async function showPhoto(index){
  if(!photos.length)return;
  current=(index+photos.length)%photos.length;
@@ -45,7 +74,8 @@ async function showPhoto(index){
  if(!dialog.open)dialog.showModal();
  pick('#viewerName').textContent=t('loading');
  try{
-  const url=await preview(item.id);
+  const thumbnail=pick('#photos').children[current]?.querySelector('img');
+  const url=thumbnail?.naturalWidth ? thumbnail.src : await preview(item.id);
   if(seq!==revision||!dialog.open)return;
   image.src=url;image.alt=item.displayName;
   pick('#viewerName').textContent=(current+1)+' / '+photos.length+' · '+item.displayName;
