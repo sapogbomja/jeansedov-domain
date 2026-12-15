@@ -7,6 +7,9 @@ const labels={
  pt:['Avaliar','Compartilhar','Baixar','Favoritas','Contato','Fotógrafo Jean','Deixe uma avaliação','Sua opinião é muito importante para o meu trabalho.','Seu nome','Rede social (opcional)','Seu comentário','Mínimo de 30 caracteres','Enviar','Obrigado pela avaliação!','Copiar link','Enviar link','Abrir em outro dispositivo','Copiado','Projeto inteiro','Todos os arquivos e pastas','Seleção de fotos','Continuar','Jean','Fotógrafo','Instagram','Salvar contato','Visitar o site','Todas as fotos','Marque as fotos com o coração','Tente novamente em 30 segundos','Início','Ver fotos']
 };
 const paths={
+ prev:'M16 5L9 12L16 19', zoom:'M16 16L22 22M10 6V14M6 10H14M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10',
+ full:'M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15',
+ check:'M4 12L10 18L20 6',
  review:'M5 17C-2 11 4 3 12 3S26 11 19 17Q14 21 8 19L2 21Z',
  share:'M3 19Q0 16 2 11Q4 6 13 6V2L22 10L13 18V13Q2 12 5 21Z',
  down:'M12 2V17M6 11L12 17L18 11M4 21H20',
@@ -20,7 +23,7 @@ const paths={
 };
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const action=(id,k,label,style='')=>'<button class="'+style+'" id="'+id+'" aria-label="'+label+'">'+icon(k)+'</button>';
-export async function mobile({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,setPhotos,setCurrent,ui}){
+export async function album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,setPhotos,release,desktop,ui}){
  const L=labels[lang],main=pick('main'),status=pick('#status'),language=pick('#language');
  ui();
  const quality=pick("#quality");quality.hidden=true;document.body.append(quality);main.replaceChildren(status);
@@ -46,9 +49,15 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
  const favorites=new Set(items.filter(p=>saved.ids?.includes(p.id)).map(p=>p.id));
  const persist=()=>{try{localStorage.setItem(key,JSON.stringify({name:saved.name,ids:[...favorites]}))}catch{}};
  let active=0,only=false,visible=items,revision=0;
+ const words={
+  ru:['Скачать файлы','Предыдущая','Следующая','Масштаб','На весь экран'],
+  es:['Descargar archivos','Anterior','Siguiente','Zoom','Pantalla completa'],
+  en:['Download files','Previous','Next','Zoom','Full screen'],
+  pt:['Baixar arquivos','Anterior','Próxima','Zoom','Tela cheia']
+ }[lang];
  const icons=['review','share','down','heart','chat'];
  main.innerHTML=`
- <section id="hero"><img alt=""><h1></h1><div>${L[5]}</div><a href="/">jeansedov.com</a>${action('go','go',L[31])}</section>
+ <section id="hero"><img alt=""><h1></h1><div class="by">${L[5]}<a href="/">jeansedov.com</a></div>${action('go',desktop?'up':'go',L[31])}</section>
  <div id="only" hidden><button>${icon('x')}${L[27]}</button></div>
  <section id="tiles"></section>
  <footer id="end">${action('top','up',L[30])}<a href="/">jeansedov.com</a></footer>
@@ -58,6 +67,17 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
  <dialog id="sheet">${action('dismiss','x',t('close'),'dismiss')}<section></section><div id="notice" role="status"></div></dialog>`;
  const hero=pick('#hero'),tiles=pick('#tiles'),dock=pick('#dock'),light=pick('#light'),sheet=pick('#sheet'),body=pick('#sheet section'),notice=pick('#notice');
  pick('#hero h1').textContent=title;
+ if(desktop){
+  hero.after(dock);
+  dock.children[2].querySelector('span').textContent=words[0];
+  dock.children[2].insertAdjacentHTML('beforeend',icon('go'));
+  for(const [i,b] of [...dock.children].entries())b.title=b.ariaLabel=L[i];
+  dock.children[2].ariaLabel=words[0];
+  light.insertAdjacentHTML('beforeend',action('prev','prev',words[1])+action('next','next',words[2]));
+  pick('#light nav').insertAdjacentHTML('beforeend',action('zoom','zoom',words[3])+action('full','full',words[4]));
+  pick('#get').append(L[2]);
+ }
+ for(const b of light.querySelectorAll('button'))b.title=b.getAttribute('aria-label');
  const settings=document.createElement('label');
  settings.append(quality);quality.hidden=false;quality.setAttribute('aria-label',t('quality'));
  pick('#end').append(language,settings);
@@ -66,11 +86,40 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
  const scrollGrid=()=>{pick('#only button').lastChild.textContent=L[27];pick('#only').hidden=!only;window.scrollTo(0,hero.offsetHeight)};
  pick('#go').onclick=scrollGrid;
  pick('#top').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
- function sync(){dock.hidden=scrollY<Math.min(70,hero.offsetHeight/4);pick('#go').style.opacity=dock.hidden?'1':'0'}
+ function sync(){if(desktop){dock.hidden=false;dock.lastElementChild.hidden=scrollY<70;return}dock.hidden=scrollY<Math.min(70,hero.offsetHeight/4);pick('#go').style.opacity=dock.hidden?'1':'0'}
  addEventListener('scroll',sync,{passive:true});sync();
  const ratio=p=>Math.max(.45,Math.min(2.4,p.width/p.height||.75));
  const nodes=new Map(),indices=new Map(items.map((item,i)=>[item,i]));
+ const selection=new Set();
+ const bar=document.createElement('aside');
+ bar.id='selection';bar.hidden=true;
+ bar.innerHTML=action('clear','x',t('clear'))+'<span></span><button id="batch">'+icon('down')+L[2]+'</button>';
+ if(desktop)main.append(bar);
+ function updateBar(){
+  bar.hidden=!selection.size;
+  bar.querySelector('span').textContent=t('count')(selection.size);
+ }
+ bar.querySelector('#clear').onclick=()=>{
+  selection.clear();updateBar();
+  tiles.querySelectorAll('.check').forEach(b=>b.setAttribute('aria-pressed',false))
+ };
+ bar.querySelector('#batch').onclick=()=>formDownload([...selection]);
+ function rowSize(list,i){
+  const left=list.length-i;
+  if(!desktop)return left===3&&list.slice(i).every(p=>ratio(p)<1)?3:
+   (left===1||ratio(list[i])>=1.35&&left!==3&&ratio(list[i+1])<1?1:2);
+  let sum=0,n=0;
+  while(n<left){
+   const r=ratio(list[i+n]);
+   if(n>=2&&sum+r/2>3.25)break;
+   sum+=r;n++;
+  }
+  if(n===left-1)return n>3?n-1:n+1;
+  return n
+ }
+ const folders=document.createElement('div');folders.id='albums';
  function draw(){
+  folders.replaceChildren();
   clearGrid(tiles);nodes.clear();tiles.replaceChildren();
   visible=only?items.filter(p=>favorites.has(p.id)):items;
   if(!visible.length)tiles.textContent=L[28];
@@ -79,13 +128,15 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
    if(!list.length)continue;
    if(groups.length>1){const h=document.createElement('h2');h.textContent=g.title;tiles.append(h)}
    for(let i=0;i<list.length;){
-    const remaining=list.length-i;
-    const count=remaining===3&&list.slice(i).every(p=>ratio(p)<1)?3:
-      (remaining===1||ratio(list[i])>=1.35&&remaining!==3&&ratio(list[i+1])<1?1:2);
+    const count=rowSize(list,i);
     const row=list.slice(i,i+count),strip=document.createElement('div');
     strip.className='strip';tiles.append(strip);
     const total=row.reduce((n,p)=>n+ratio(p),0);
-    strip.style.height='calc((100vw - '+(4+4*count)+'px) / '+total+')';
+    strip.style.height='calc((100cqw - '+((desktop?2:4)*(count-1))+'px) / '+total+')';
+    if(i===0&&desktop){
+     const jump=document.createElement('button');jump.textContent=g.title||L[27];
+     jump.onclick=()=>strip.scrollIntoView({behavior:'smooth'});folders.append(jump)
+    }
     for(const p of row){
      const cell=document.createElement('article'),n=indices.get(p);
      cell.className='cell';cell.style.flex=String(ratio(p));
@@ -95,6 +146,19 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
      open.onclick=()=>view(p);get.onclick=()=>savePhoto(p);heart.onclick=()=>toggle(p);
      get.setAttribute('aria-label',L[2]);heart.setAttribute('aria-label',L[3]);
      heart.setAttribute('aria-pressed',favorites.has(p.id));nodes.set(p,heart);
+     if(desktop){
+      const send=document.createElement('button'),check=document.createElement('button');
+      send.className='mini share';send.innerHTML=icon('share');send.ariaLabel=L[1];
+      send.onclick=()=>share(base+'&p='+p.id.slice(0,16));
+      check.className='check';check.innerHTML=icon('check');check.ariaLabel=t('select');
+      check.setAttribute('aria-pressed',selection.has(p.id));
+      check.onclick=()=>{
+       if(selection.has(p.id))selection.delete(p.id);else selection.add(p.id);
+       check.setAttribute('aria-pressed',selection.has(p.id));updateBar()
+      };
+      cell.append(send,check);
+      for(const b of [send,get,heart,check])b.title=b.getAttribute('aria-label')
+     }
      strip.append(cell);watch(img,p.id)
     }
     i+=count
@@ -108,8 +172,14 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
  }
  draw();
  const large=pick('#light img');
+ let owned,fullscreen=false;
+ function resetView(){
+  release(owned);owned=null;
+  large.classList.remove('magnified');
+  if(desktop)pick('#zoom').setAttribute('aria-pressed',false)
+ }
  async function view(p){
-  const seq=++revision;active=items.indexOf(p);setCurrent(active);
+  const seq=++revision;active=items.indexOf(p);resetView();
   pick('#light header span').textContent=(visible.indexOf(p)+1)+' / '+visible.length;
   pick('#light header div').textContent=p.displayName;
   pick('#like').setAttribute('aria-pressed',favorites.has(p.id));
@@ -117,14 +187,30 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
   large.removeAttribute('src');large.alt=p.displayName;
   if(!light.open)light.showModal();
   if(thumb?.naturalWidth){large.src=thumb.src;return}
-  try{const src=await preview(p.id);if(seq===revision)large.src=src}catch{large.alt=t('error')}
+  try{const src=await preview(p.id);if(seq===revision){owned=src;large.src=src}else release(src)}catch{large.alt=t('error')}
  }
  const step=d=>view(visible[(visible.indexOf(items[active])+d+visible.length)%visible.length]);
  pick('#leave').onclick=()=>light.close();
- light.onclose=()=>{revision++;large.removeAttribute('src');if(only)draw()};
+ light.onclose=()=>{revision++;resetView();if(fullscreen&&document.fullscreenElement)document.exitFullscreen();large.removeAttribute('src');if(only)draw()};
  pick('#like').onclick=()=>toggle(items[active]);
  pick('#get').onclick=()=>savePhoto(items[active]);
  pick('#send').onclick=()=>share(base+'&p='+items[active].id.slice(0,16));
+ if(desktop){
+  pick('#prev').onclick=()=>step(-1);pick('#next').onclick=()=>step(1);
+  pick('#zoom').onclick=()=>{
+   large.style.transformOrigin='center';
+   pick('#zoom').setAttribute('aria-pressed',large.classList.toggle('magnified'))
+  };
+  large.onmousemove=e=>{
+   if(large.classList.contains('magnified'))large.style.transformOrigin=e.clientX+'px '+e.clientY+'px'
+  };
+  const full=pick('#full');full.hidden=!document.fullscreenEnabled;
+  document.addEventListener('fullscreenchange',()=>fullscreen=document.fullscreenElement===document.documentElement);
+  full.onclick=async()=>{
+   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+   catch{full.hidden=true}
+  }
+ }
  let touch;
  large.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null};
  large.addEventListener('touchend',e=>{
@@ -133,7 +219,7 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
   if(Math.max(Math.abs(dx),Math.abs(dy))<36)return;
   e.preventDefault();if(Math.abs(dx)>Math.abs(dy))step(dx<0?1:-1);else if(dy>60)light.close()
  },{passive:false});
- large.onclick=e=>step(e.clientX<innerWidth/2?-1:1);
+ large.onclick=e=>large.classList.contains("magnified")?pick("#zoom").click():step(e.clientX<innerWidth/2?-1:1);
  light.onkeydown=e=>{if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)};
  const target=fragment.get('p');
  if(target&&target.length===16){const p=items.find(p=>p.id.startsWith(target));if(p){scrollGrid();view(p)}}
@@ -176,6 +262,20 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
   panel('', '<button class="all">'+icon('box')+'<span><b>'+L[18]+'</b>'+L[19]+'</span>'+icon('next')+'</button>'+(favorites.size?wide('chosen',t('downloadSelected')+' · '+favorites.size):''));
   const run=list=>{sheet.close();formDownload(list.map(p=>p.id))};
   pick('#sheet .all').onclick=()=>run(items);
+  const variant=quality.cloneNode(true);variant.id='variant';variant.value=quality.value;
+  variant.onchange=()=>quality.value=variant.value;body.append(variant);
+  for(const g of groups){
+   if(groups.length>1){
+    const folder=document.createElement('button');folder.className='wide';
+    folder.textContent=t('downloadAll')+' · '+g.title;folder.onclick=()=>run(g.photos);body.append(folder)
+   }
+   if(desktop){
+    const select=document.createElement('button');select.className='wide';
+    select.textContent=t('selectAll')+(groups.length>1?' · '+g.title:'');
+    select.onclick=()=>{g.photos.forEach(p=>selection.add(p.id));draw();updateBar();sheet.close()};
+    body.append(select)
+   }
+  }
   if(favorites.size)pick('#chosen').onclick=()=>run(items.filter(p=>favorites.has(p.id)))
  }
  function choose(){
@@ -202,6 +302,7 @@ export async function mobile({watch,clearGrid,pick,api,token,service,fragment,la
   }
  }
  ;[review,()=>share(base),download,choose,contact].forEach((fn,i)=>dock.children[i].onclick=fn);
+ if(desktop)dock.prepend(folders);
  const refresh=pick('#end').appendChild(document.createElement('button'));
  refresh.hidden=true;refresh.textContent={ru:'Показать новые фотографии',en:'Show new photos',es:'Ver fotos nuevas',pt:'Ver novas fotos'}[lang];
  refresh.onclick=()=>location.reload();

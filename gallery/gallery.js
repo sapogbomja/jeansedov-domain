@@ -19,15 +19,12 @@ const preferred=navigator.language.slice(0,2).toLowerCase();
 let lang=allowed.includes(localStorage.getItem('gallery-language'))?localStorage.getItem('gallery-language'):allowed.includes(preferred)?preferred:'es';
 window.addEventListener('hashchange',()=>location.reload());
 const partsTitle={ru:'Скачать по частям',es:'Descargar por partes',en:'Download in parts',pt:'Baixar em partes'};
-const updates={ru:'Показать новые фотографии',es:'Ver fotos nuevas',en:'Show new photos',pt:'Ver novas fotos'};
-let folders=[],currentFolder=null,photos=[],selected=new Set(),loadingGeneration=0;
+let photos=[];
 const t=key=>strings[lang][key];
-function ui(){document.documentElement.lang=lang;pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));pick('#count').textContent=t('count')(selected.size)+' / '+photos.length;
+function ui(){document.documentElement.lang=lang;pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));
  pick('#closeSave').setAttribute('aria-label',t('close'));
- pick('#downloadSelected').textContent=selected.size===1?t('saveImage'):t('downloadSelected');
- pick('#downloadAll').textContent=photos.length===1?t('saveImage'):t('downloadAll');
  pick('#archives h2').textContent=partsTitle[lang];
- pick('#refresh').textContent=updates[lang];pick('#selectAll').textContent=photos.length&&photos.every(p=>selected.has(p.id))?t('clear'):t('selectAll');pick('#downloadSelected').disabled=selected.size===0;pick('#downloadAll').disabled=photos.length===0;pick('#closeViewer').setAttribute('aria-label',t('close'));for(const button of document.querySelectorAll('.select')){const yes=selected.has(button.dataset.id);button.textContent=yes?t('selected'):t('select');button.setAttribute('aria-pressed',String(yes))}}
+ pick('#closeParts').setAttribute('aria-label',t('close'));}
 async function api(path){const response=await fetch(service+path,{credentials:'omit',headers:{'x-gallery-token':token},cache:'no-store',referrerPolicy:'no-referrer'});if(!response.ok)throw new Error('unavailable');if(response.headers.get('content-type')?.startsWith('image/'))return {blob:await response.blob()};return response.json()}
 const saveDialog=pick('#saveDialog'),exportPhoto=pick('#exportPhoto'),hint=pick('#saveHint'),fullPhoto=pick('#fullPhoto');
 let requestController,objectURL;
@@ -41,7 +38,6 @@ function clearSave(){
 }
 pick('#closeSave').onclick=()=>saveDialog.close();
 saveDialog.onclose=clearSave;
-pick('#saveCurrent').onclick=()=>savePhoto(photos[current]);
 async function savePhoto(photo){
  if(!photo||saveDialog.open)return;
  clearSave();
@@ -124,7 +120,6 @@ function formDownload(ids){
  }
  const f=document.createElement('form');f.method='POST';f.action=service+'/gallery/archive';f.style.display='none';for(const [name,value] of [['share',token],['photoIds',JSON.stringify(ids)],['variant',pick('#quality').value]]){const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;f.append(el)}document.body.append(f);f.submit();setTimeout(()=>f.remove(),60000)}
 function setStatus(value){pick('#status').textContent=value;pick('#status').hidden=!value}
-function renderFolders(){const root=pick('#folders');root.replaceChildren();for(const folder of folders){const button=document.createElement('button');button.type='button';button.className='folder';button.textContent=folder.title;button.setAttribute('aria-current',String(folder.id===currentFolder));button.onclick=()=>loadFolder(folder.id);root.append(button)}}
 // Keep only nearby previews in memory. A failed image must request a fresh URL.
 const pending=new Set(), tracked=new Map();
 let active=0;
@@ -165,56 +160,12 @@ function pump(){
   }).finally(()=>{active--;pump()})
  }
 }
-function renderPhotos(){const root=pick('#photos');clearGrid(root);root.replaceChildren();
- for(const photo of photos){const card=document.createElement('article');card.className='photo';const open=document.createElement('button');open.className='image-open';open.type='button';open.setAttribute('aria-label',`${t('open')}: ${photo.displayName}`);const image=document.createElement('img');image.loading='lazy';image.decoding='async';image.alt=photo.displayName||t('name');image.width=photo.width;image.height=photo.height;image.style.setProperty('--ratio',`${photo.width} / ${photo.height}`);image.dataset.id=photo.id;image.onload=()=>{if(image.naturalWidth&&image.naturalHeight)image.style.setProperty('--ratio',`${image.naturalWidth} / ${image.naturalHeight}`)};open.append(image);open.onclick=()=>showPhoto(photos.indexOf(photo));const check=document.createElement('button');check.type='button';check.className='select';check.dataset.id=photo.id;check.onclick=()=>{selected.has(photo.id)?selected.delete(photo.id):selected.add(photo.id);ui()};card.append(open,check);root.append(card);imageObserver.observe(image)}ui()}
 async function photoURL(id,variant){const result=await api(`/api/share/photos/${encodeURIComponent(id)}/download?variant=${encodeURIComponent(variant)}`);if(result.blob instanceof Blob)return URL.createObjectURL(result.blob);const u=new URL(result.url);if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');return u.href}
 const preview=id=>photoURL(id,"preview");
-async function loadFolder(id){
- if(id!==currentFolder)selected.clear();
- pick('#refresh').hidden=true;
- currentFolder=id;photos=[];renderFolders();renderPhotos();setStatus(t('loading'));try{const result=await api(`/api/share/folders/${encodeURIComponent(id)}`);if(currentFolder!==id)return;photos=result.photos.sort((a,b)=>a.displayName.localeCompare(b.displayName,lang,{numeric:true}));const visible=new Set(photos.map(p=>p.id));
- for(const id of selected)if(!visible.has(id))selected.delete(id);
- renderPhotos();setStatus(photos.length?'':t('empty'))}catch{setStatus(t('error'))}}
-async function start(){ui();if(!/^[A-Za-z0-9_-]{43}$/.test(token||'')){setStatus(t('invalid'));return}setStatus(t('loading'));try{const result=await api('/api/share');folders=result.folders;renderFolders();if(folders.length)await loadFolder(folders[0].id);else setStatus(t('noFolders'))}catch{setStatus(t('invalid'))}}
-let current=0,revision=0;
-pick('#refresh').onclick=()=>loadFolder(currentFolder);
-// Avoid interrupting a visitor who is looking at photos during an upload.
-let polls=0;
-const timer=setInterval(async()=>{
- if(++polls>40)return clearInterval(timer);
- if(!currentFolder||document.hidden||!pick('#refresh').hidden)return;
- const id=currentFolder;
- try{
-  const result=await api('/api/share/folders/'+encodeURIComponent(id));
-  if(id!==currentFolder||result.photos.length<=photos.length)return;
-  if(photos.length)pick('#refresh').hidden=false;
-  else await loadFolder(id);
- }catch{/* The next refresh retries without discarding a selection. */}
-},60000);
-async function showPhoto(index){
- if(!photos.length)return;
- current=(index+photos.length)%photos.length;
- const seq=++revision,item=photos[current],image=pick('#viewerImage'),dialog=pick('#viewer');
- if(!dialog.open)dialog.showModal();
- pick('#viewerName').textContent=t('loading');
- try{
-  const thumbnail=pick('#photos').children[current]?.querySelector('img');
-  const url=thumbnail?.naturalWidth ? thumbnail.src : await preview(item.id);
-  if(seq!==revision||!dialog.open)return;
-  image.src=url;image.alt=item.displayName;
-  pick('#viewerName').textContent=(current+1)+' / '+photos.length+' · '+item.displayName;
- }catch{if(seq===revision)pick('#viewerName').textContent=t('error')}
-}
-pick('#viewer').onclose=()=>{revision++;pick('#viewerImage').removeAttribute('src')};
-pick('#viewerImage').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();showPhoto(current+(e.clientX-r.left<r.width/2?-1:1))};
-pick('#viewer').onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key))showPhoto(current+(e.key==='ArrowRight'?1:-1))};
 pick('#closeParts').onclick=()=>pick('#archives').close();
-pick('#language').onchange=e=>{lang=e.target.value;localStorage.setItem('gallery-language',lang);ui();if(photos.length)renderPhotos()};pick('#selectAll').onclick=()=>{const all=photos.every(p=>selected.has(p.id));for(const p of photos)all?selected.delete(p.id):selected.add(p.id);ui()};pick('#downloadSelected').onclick=()=>formDownload([...selected]);pick('#downloadAll').onclick=()=>formDownload(photos.map(p=>p.id));pick('#closeViewer').onclick=()=>pick('#viewer').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
-if(phone.matches){
- document.body.classList.add('phone');
- const {mobile}=await import('./mobile.js?v=8');
- await mobile({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,
-   setPhotos:items=>{photos=items},setCurrent:n=>{current=n},ui});
-}else start();
+document.body.classList.toggle('desktop',!phone.matches);
+const {album}=await import('./mobile.js?v=9');
+await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,
+ setPhotos:items=>{photos=items},desktop:!phone.matches,ui});
