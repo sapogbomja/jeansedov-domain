@@ -125,12 +125,50 @@ function formDownload(ids){
  const f=document.createElement('form');f.method='POST';f.action=service+'/gallery/archive';f.style.display='none';for(const [name,value] of [['share',token],['photoIds',JSON.stringify(ids)],['variant',pick('#quality').value]]){const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;f.append(el)}document.body.append(f);f.submit();setTimeout(()=>f.remove(),60000)}
 function setStatus(value){pick('#status').textContent=value;pick('#status').hidden=!value}
 function renderFolders(){const root=pick('#folders');root.replaceChildren();for(const folder of folders){const button=document.createElement('button');button.type='button';button.className='folder';button.textContent=folder.title;button.setAttribute('aria-current',String(folder.id===currentFolder));button.onclick=()=>loadFolder(folder.id);root.append(button)}}
-let imageObserver;
-function renderPhotos(){const root=pick('#photos');root.replaceChildren();imageObserver?.disconnect();const generation=++loadingGeneration;imageObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){imageObserver.unobserve(entry.target);loadImage(entry.target,generation)}},{rootMargin:'400px'});
+// Keep only nearby previews in memory. A failed image must request a fresh URL.
+const pending=new Set(), tracked=new Map();
+let active=0;
+function release(src){if(src?.startsWith('blob:'))URL.revokeObjectURL(src)}
+function forget(img){
+ const item=tracked.get(img);if(!item)return;
+ clearTimeout(item.timer);pending.delete(img);tracked.delete(img);
+ img.onerror=null;release(img.src);img.removeAttribute('src');
+}
+const imageObserver=new IntersectionObserver(entries=>{
+ for(const {target:img,isIntersecting} of entries){
+  if(!isIntersecting||!img.isConnected){forget(img);continue}
+  if(!tracked.has(img)){tracked.set(img,{attempt:0});pending.add(img)}
+ }
+ pump()
+},{rootMargin:'720px'});
+function watch(img,id){img.dataset.id=id;imageObserver.observe(img)}
+function clearGrid(root){for(const img of root.querySelectorAll('img')){imageObserver.unobserve(img);forget(img)}}
+function pump(){
+ while(active<5&&pending.size){
+  const img=pending.values().next().value;pending.delete(img);
+  if(!img.isConnected){forget(img);continue}
+  const state=tracked.get(img);active++;
+  async function load(){
+   const src=await preview(img.dataset.id);
+   if(tracked.get(img)!==state||!img.isConnected){release(src);return}
+   img.loading='eager';img.src=src;await img.decode();
+  }
+  load().catch(()=>{
+   if(tracked.get(img)!==state)return;
+   release(img.src);img.removeAttribute('src');
+   const retry=()=>{
+    if(tracked.get(img)!==state||!img.isConnected)return;
+    if(document.hidden){state.timer=setTimeout(retry,5000);return}
+    pending.add(img);pump()
+   };
+   state.timer=setTimeout(retry,[1800,6500,18000,45000][Math.min(3,state.attempt++)]);
+  }).finally(()=>{active--;pump()})
+ }
+}
+function renderPhotos(){const root=pick('#photos');clearGrid(root);root.replaceChildren();
  for(const photo of photos){const card=document.createElement('article');card.className='photo';const open=document.createElement('button');open.className='image-open';open.type='button';open.setAttribute('aria-label',`${t('open')}: ${photo.displayName}`);const image=document.createElement('img');image.loading='lazy';image.decoding='async';image.alt=photo.displayName||t('name');image.width=photo.width;image.height=photo.height;image.style.setProperty('--ratio',`${photo.width} / ${photo.height}`);image.dataset.id=photo.id;image.onload=()=>{if(image.naturalWidth&&image.naturalHeight)image.style.setProperty('--ratio',`${image.naturalWidth} / ${image.naturalHeight}`)};open.append(image);open.onclick=()=>showPhoto(photos.indexOf(photo));const check=document.createElement('button');check.type='button';check.className='select';check.dataset.id=photo.id;check.onclick=()=>{selected.has(photo.id)?selected.delete(photo.id):selected.add(photo.id);ui()};card.append(open,check);root.append(card);imageObserver.observe(image)}ui()}
 async function photoURL(id,variant){const result=await api(`/api/share/photos/${encodeURIComponent(id)}/download?variant=${encodeURIComponent(variant)}`);if(result.blob instanceof Blob)return URL.createObjectURL(result.blob);const u=new URL(result.url);if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');return u.href}
 const preview=id=>photoURL(id,"preview");
-async function loadImage(image,generation){try{const src=await preview(image.dataset.id);if(generation!==loadingGeneration)return;image.loading='eager';image.src=src}catch{image.alt=`${image.alt}: ${t('error')}`}}
 async function loadFolder(id){
  if(id!==currentFolder)selected.clear();
  pick('#refresh').hidden=true;
@@ -176,7 +214,7 @@ const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540p
 phone.addEventListener('change',()=>location.reload());
 if(phone.matches){
  document.body.classList.add('phone');
- const {mobile}=await import('./mobile.js?v=6');
- await mobile({pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,
+ const {mobile}=await import('./mobile.js?v=8');
+ await mobile({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,
    setPhotos:items=>{photos=items},setCurrent:n=>{current=n},ui});
 }else start();

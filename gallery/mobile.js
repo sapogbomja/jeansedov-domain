@@ -20,7 +20,7 @@ const paths={
 };
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const action=(id,k,label,style='')=>'<button class="'+style+'" id="'+id+'" aria-label="'+label+'">'+icon(k)+'</button>';
-export async function mobile({pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,setPhotos,setCurrent,ui}){
+export async function mobile({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,setPhotos,setCurrent,ui}){
  const L=labels[lang],main=pick('main'),status=pick('#status'),language=pick('#language');
  ui();
  const quality=pick("#quality");quality.hidden=true;document.body.append(quality);main.replaceChildren(status);
@@ -62,20 +62,16 @@ export async function mobile({pick,api,token,service,fragment,lang,t,preview,sav
  settings.append(quality);quality.hidden=false;quality.setAttribute('aria-label',t('quality'));
  pick('#end').append(language,settings);
  language.onchange=()=>{localStorage.setItem('gallery-language',language.value);location.reload()};
- const load=async(img,p)=>{try{img.src=await preview(p.id)}catch{img.alt=t('error')}};
- load(pick('#hero img'),{id:info.coverId||items[0].id});
+ watch(pick('#hero img'),info.coverId||items[0].id);
  const scrollGrid=()=>{pick('#only button').lastChild.textContent=L[27];pick('#only').hidden=!only;window.scrollTo(0,hero.offsetHeight)};
  pick('#go').onclick=scrollGrid;
  pick('#top').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
  function sync(){dock.hidden=scrollY<Math.min(70,hero.offsetHeight/4);pick('#go').style.opacity=dock.hidden?'1':'0'}
  addEventListener('scroll',sync,{passive:true});sync();
- const observer=new IntersectionObserver(entries=>{
-  for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);load(e.target,items[e.target.dataset.index])}
- },{rootMargin:'500px'});
  const ratio=p=>Math.max(.45,Math.min(2.4,p.width/p.height||.75));
  const nodes=new Map(),indices=new Map(items.map((item,i)=>[item,i]));
  function draw(){
-  observer.disconnect();nodes.clear();tiles.replaceChildren();
+  clearGrid(tiles);nodes.clear();tiles.replaceChildren();
   visible=only?items.filter(p=>favorites.has(p.id)):items;
   if(!visible.length)tiles.textContent=L[28];
   for(const g of groups){
@@ -99,7 +95,7 @@ export async function mobile({pick,api,token,service,fragment,lang,t,preview,sav
      open.onclick=()=>view(p);get.onclick=()=>savePhoto(p);heart.onclick=()=>toggle(p);
      get.setAttribute('aria-label',L[2]);heart.setAttribute('aria-label',L[3]);
      heart.setAttribute('aria-pressed',favorites.has(p.id));nodes.set(p,heart);
-     strip.append(cell);observer.observe(img)
+     strip.append(cell);watch(img,p.id)
     }
     i+=count
    }
