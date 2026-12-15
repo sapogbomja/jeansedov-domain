@@ -4,6 +4,14 @@ const strings={
  ru:{quality:'Качество скачивания',original:'Оригинальное качество',social:'Для соцсетей',eyebrow:'Ваша персональная галерея',title:'Ваша история',intro:'Пересматривайте моменты, выбирайте любимые фотографии и скачивайте их.',selectAll:'Выбрать все',clear:'Снять выделение',downloadSelected:'Скачать выбранные',downloadAll:'Скачать папку',select:'Выбрать',selected:'Выбрано ✓',loading:'Загружаем фотографии…',invalid:'Галерея недоступна. Проверьте ссылку или свяжитесь с фотографом.',empty:'В этой папке пока нет фотографий.',noFolders:'В этой галерее пока нет доступных папок.',error:'Не удалось загрузить фотографии. Попробуйте ещё раз.',count:n=>`Выбрано: ${n}`,close:'Закрыть',open:'Открыть фотографию',name:'Фотография'},
  pt:{quality:'Qualidade do download',original:'Qualidade original',social:'Para redes sociais',eyebrow:'Sua galeria privada',title:'Sua história',intro:'Reviva cada momento, escolha suas favoritas e baixe suas fotografias.',selectAll:'Selecionar todas',clear:'Limpar seleção',downloadSelected:'Baixar selecionadas',downloadAll:'Baixar pasta',select:'Selecionar',selected:'Selecionada ✓',loading:'Carregando fotografias…',invalid:'Esta galeria está indisponível. Verifique o link ou entre em contato com seu fotógrafo.',empty:'Esta pasta ainda não tem fotografias.',noFolders:'Esta galeria ainda não tem pastas disponíveis.',error:'Não foi possível carregar as fotos. Tente novamente.',count:n=>`${n} selecionadas`,close:'Fechar',open:'Abrir fotografia',name:'Foto'}
 };
+const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const saveLabels={
+ ru:['Сохранить фото','Нажмите «Поделиться», затем «Сохранить изображение».','Удерживайте фото и выберите «Сохранить в Фото» или «Сохранить изображение».','Поделиться','Сохранить файл','Удерживайте фото или нажмите на него правой кнопкой, чтобы сохранить.'],
+ es:['Guardar foto','Toca Compartir y luego Guardar imagen.','Mantén pulsada la foto y elige Guardar en Fotos.','Compartir','Guardar archivo','Mantén pulsada la foto o haz clic derecho para guardarla.'],
+ en:['Save photo','Tap Share, then Save Image.','Touch and hold the photo and choose Save to Photos.','Share','Save file','Touch and hold or right-click the photo to save it.'],
+ pt:['Salvar foto','Toque em Compartilhar e depois em Salvar Imagem.','Toque e segure a foto e escolha Salvar em Fotos.','Compartilhar','Salvar arquivo','Toque e segure a foto ou clique com o botão direito para salvar.']
+};
+for(const [key,labels] of Object.entries(saveLabels))strings[key].saveImage=labels[0];
 const allowed=['es','en','ru','pt'],pick=n=>document.querySelector(n),fragment=new URLSearchParams(location.hash.slice(1)),token=fragment.get('s');
 const branded=location.origin==='https://jeansedov.com';
 const service=branded?'https://jean-gallery-security-test.sapogbomja.chatgpt.site':'';
@@ -15,10 +23,76 @@ const updates={ru:'Показать новые фотографии',es:'Ver fot
 let folders=[],currentFolder=null,photos=[],selected=new Set(),loadingGeneration=0;
 const t=key=>strings[lang][key];
 function ui(){document.documentElement.lang=lang;pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));pick('#count').textContent=t('count')(selected.size)+' / '+photos.length;
+ pick('#closeSave').setAttribute('aria-label',t('close'));
+ pick('#downloadSelected').textContent=selected.size===1?t('saveImage'):t('downloadSelected');
+ pick('#downloadAll').textContent=photos.length===1?t('saveImage'):t('downloadAll');
  pick('#archives h2').textContent=partsTitle[lang];
  pick('#refresh').textContent=updates[lang];pick('#selectAll').textContent=photos.length&&photos.every(p=>selected.has(p.id))?t('clear'):t('selectAll');pick('#downloadSelected').disabled=selected.size===0;pick('#downloadAll').disabled=photos.length===0;pick('#closeViewer').setAttribute('aria-label',t('close'));for(const button of document.querySelectorAll('.select')){const yes=selected.has(button.dataset.id);button.textContent=yes?t('selected'):t('select');button.setAttribute('aria-pressed',String(yes))}}
 async function api(path){const response=await fetch(service+path,{credentials:'omit',headers:{'x-gallery-token':token},cache:'no-store',referrerPolicy:'no-referrer'});if(!response.ok)throw new Error('unavailable');return response.json()}
-function formDownload(ids){
+const saveDialog=pick('#saveDialog'),exportPhoto=pick('#exportPhoto'),hint=pick('#saveHint'),fullPhoto=pick('#fullPhoto');
+let requestController,objectURL;
+function clearSave(){
+ requestController?.abort();
+ fullPhoto.replaceChildren();
+ exportPhoto.hidden=true;
+ exportPhoto.onclick=null;
+ if(objectURL)URL.revokeObjectURL(objectURL);
+ objectURL=null;
+}
+pick('#closeSave').onclick=()=>saveDialog.close();
+saveDialog.onclose=clearSave;
+pick('#saveCurrent').onclick=()=>savePhoto(photos[current]);
+async function savePhoto(photo){
+ if(!photo||saveDialog.open)return;
+ clearSave();
+ requestController=new AbortController();
+ const {signal}=requestController,labels=saveLabels[lang],variant=pick('#quality').value;
+ const fallback=labels[appleMobile?2:5];
+ hint.textContent=t('loading');
+ saveDialog.showModal();
+ try{
+  const url=await photoURL(photo.id,variant);
+  if(signal.aborted)return;
+  const image=new Image();
+  image.alt=photo.displayName;
+  image.referrerPolicy='no-referrer';
+  image.onload=()=>{if(!signal.aborted&&exportPhoto.hidden)hint.textContent=fallback};
+  image.onerror=()=>{if(!signal.aborted){hint.textContent=t('error');exportPhoto.hidden=true}};
+  fullPhoto.append(image);
+  // A signed image still supports the native long-press menu without CORS.
+  let file;
+  try{
+   const res=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'});
+   if(!res.ok)throw new Error();
+   const blob=await res.blob();
+   const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[blob.type];
+   if(!ext||!blob.size)throw new Error();
+   file=new File([blob],(photo.displayName||'photo').replace(/\.[^.]+$/,'')+'.'+ext,{type:blob.type});
+  }catch{if(!signal.aborted)image.src=url;return}
+  if(signal.aborted)return;
+  objectURL=URL.createObjectURL(file);
+  image.src=objectURL;
+  if(appleMobile){
+   if(!navigator.share||!navigator.canShare?.({files:[file]}))return;
+   hint.textContent=labels[1];
+   exportPhoto.textContent=labels[3];
+   exportPhoto.onclick=async()=>{
+    try{await navigator.share({files:[file]})}
+    catch(err){if(!signal.aborted&&err.name!=='AbortError'){hint.textContent=fallback;exportPhoto.hidden=true}}
+   };
+  }else{
+   hint.textContent=file.name;
+   exportPhoto.textContent=labels[4];
+   exportPhoto.onclick=()=>{
+    const a=document.createElement('a');a.href=objectURL;a.download=file.name;a.click();
+   };
+   exportPhoto.onclick();
+  }
+  exportPhoto.hidden=false;
+ }catch{if(!signal.aborted)hint.textContent=t('error')}
+}
+function formDownload(ids,archivePart=false){
+ if(ids.length===1&&!archivePart)return savePhoto(photos.find(p=>p.id===ids[0]));
  if(!ids.length)return;
  if(ids.length>40){
   const dialog=pick('#archives'),parts=pick('#parts');
@@ -32,7 +106,7 @@ function formDownload(ids){
     const mb=chunk.reduce((sum,id)=>sum+sizes.get(id),0)/1e6;
     button.textContent+='    ·    '+Math.ceil(mb)+' MB';
    }
-   button.onclick=()=>formDownload(chunk);
+   button.onclick=()=>formDownload(chunk,true);
    parts.append(button);
   }
   dialog.showModal();return;
@@ -43,7 +117,8 @@ function renderFolders(){const root=pick('#folders');root.replaceChildren();for(
 let imageObserver;
 function renderPhotos(){const root=pick('#photos');root.replaceChildren();imageObserver?.disconnect();const generation=++loadingGeneration;imageObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){imageObserver.unobserve(entry.target);loadImage(entry.target,generation)}},{rootMargin:'400px'});
  for(const photo of photos){const card=document.createElement('article');card.className='photo';const open=document.createElement('button');open.className='image-open';open.type='button';open.setAttribute('aria-label',`${t('open')}: ${photo.displayName}`);const image=document.createElement('img');image.loading='lazy';image.decoding='async';image.alt=photo.displayName||t('name');image.width=photo.width;image.height=photo.height;image.style.setProperty('--ratio',`${photo.width} / ${photo.height}`);image.dataset.id=photo.id;image.onload=()=>{if(image.naturalWidth&&image.naturalHeight)image.style.setProperty('--ratio',`${image.naturalWidth} / ${image.naturalHeight}`)};open.append(image);open.onclick=()=>showPhoto(photos.indexOf(photo));const check=document.createElement('button');check.type='button';check.className='select';check.dataset.id=photo.id;check.onclick=()=>{selected.has(photo.id)?selected.delete(photo.id):selected.add(photo.id);ui()};card.append(open,check);root.append(card);imageObserver.observe(image)}ui()}
-async function preview(id){const result=await api(`/api/share/photos/${encodeURIComponent(id)}/download?variant=preview`);const u=new URL(result.url);if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');return u.href}
+async function photoURL(id,variant){const result=await api(`/api/share/photos/${encodeURIComponent(id)}/download?variant=${encodeURIComponent(variant)}`);const u=new URL(result.url);if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');return u.href}
+const preview=id=>photoURL(id,"preview");
 async function loadImage(image,generation){try{const src=await preview(image.dataset.id);if(generation!==loadingGeneration)return;image.loading='eager';image.src=src}catch{image.alt=`${image.alt}: ${t('error')}`}}
 async function loadFolder(id){
  if(id!==currentFolder)selected.clear();
