@@ -51,8 +51,7 @@ async function savePhoto(photo){
  hint.textContent=t('loading');
  saveDialog.showModal();
  try{
-  const url=await photoURL(photo.id,variant);
-  if(signal.aborted)return;
+
   const image=new Image();
   image.alt=photo.displayName;
   image.referrerPolicy='no-referrer';
@@ -62,13 +61,22 @@ async function savePhoto(photo){
   // A signed image still supports the native long-press menu without CORS.
   let file;
   try{
-   const res=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'});
+   // Request only the chosen image. The share stays in the body, never the URL.
+   const res=await fetch(service+'/gallery/archive',{
+    method:'POST',signal,credentials:'omit',referrerPolicy:'strict-origin',redirect:'error',
+    body:new URLSearchParams({share:token,photoIds:JSON.stringify([photo.id]),variant})
+   });
    if(!res.ok)throw new Error();
    const blob=await res.blob();
    const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[blob.type];
    if(!ext||!blob.size)throw new Error();
    file=new File([blob],(photo.displayName||'photo').replace(/\.[^.]+$/,'')+'.'+ext,{type:blob.type});
-  }catch{if(!signal.aborted)image.src=url;return}
+  }catch{
+   if(signal.aborted)return;
+   const url=await photoURL(photo.id,variant);
+   if(!signal.aborted)image.src=url;
+   return
+  }
   if(signal.aborted)return;
   objectURL=URL.createObjectURL(file);
   image.src=objectURL;
@@ -91,8 +99,8 @@ async function savePhoto(photo){
   exportPhoto.hidden=false;
  }catch{if(!signal.aborted)hint.textContent=t('error')}
 }
-function formDownload(ids,archivePart=false){
- if(ids.length===1&&!archivePart)return savePhoto(photos.find(p=>p.id===ids[0]));
+function formDownload(ids){
+ if(ids.length===1)return savePhoto(photos.find(p=>p.id===ids[0]));
  if(!ids.length)return;
  if(ids.length>40){
   const dialog=pick('#archives'),parts=pick('#parts');
@@ -100,13 +108,16 @@ function formDownload(ids,archivePart=false){
   for(let i=0;i<ids.length;i+=40){
    const chunk=ids.slice(i,i+40),button=document.createElement('button');
    button.className='action';
-   button.textContent='↓ ZIP '+String(i/40+1).padStart(2,'0')+'    ·    '+(i+1)+' – '+(i+chunk.length);
+   button.textContent=chunk.length===1?t('saveImage')+' · '+(i+1):'↓ ZIP '+String(i/40+1).padStart(2,'0')+'    ·    '+(i+1)+' – '+(i+chunk.length);
    if(pick('#quality').value==='original'){
     const sizes=new Map(photos.map(p=>[p.id,p.byteSize]));
     const mb=chunk.reduce((sum,id)=>sum+sizes.get(id),0)/1e6;
     button.textContent+='    ·    '+Math.ceil(mb)+' MB';
    }
-   button.onclick=()=>formDownload(chunk,true);
+   button.onclick=()=>{
+    if(chunk.length===1)dialog.close();
+    formDownload(chunk)
+   };
    parts.append(button);
   }
   dialog.showModal();return;
