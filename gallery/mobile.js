@@ -1,0 +1,218 @@
+import {qr} from './qr.js?v=6';
+
+const labels={
+ ru:['Отзыв','Поделиться','Скачать','Избранное','Контакты','Фотограф Жан','Оставьте отзыв','Пожалуйста, напишите ваш отзыв, это очень очень важно для моей работы)','Ваше имя','Ссылка на соцсеть (необязательно)','Ваш отзыв','Минимальная длина отзыва — 30 символов','Отправить','Спасибо за отзыв!','Скопировать ссылку','Отправить ссылку','Открыть на другом устройстве','Скопировано','Весь проект','Все файлы и папки','Отбор фотографий','Продолжить','Жан','Фотограф','Нельзяграм','Сохранить контакт','Перейти на сайт','Все фотографии','Отмечайте фотографии сердечком','Попробуйте ещё раз через 30 секунд','Наверх','К фотографиям'],
+ es:['Reseña','Compartir','Descargar','Favoritas','Contacto','Fotógrafo Jean','Deja tu reseña','Tu opinión es muy importante para mi trabajo.','Tu nombre','Red social (opcional)','Tu reseña','Mínimo 30 caracteres','Enviar','¡Gracias por tu reseña!','Copiar enlace','Enviar enlace','Abrir en otro dispositivo','Copiado','Todo el proyecto','Todos los archivos y carpetas','Selección de fotos','Continuar','Jean','Fotógrafo','Instagram','Guardar contacto','Visitar sitio web','Todas las fotos','Marca las fotos con el corazón','Inténtalo de nuevo en 30 segundos','Inicio','Ver fotos'],
+ en:['Review','Share','Download','Favorites','Contact','Photographer Jean','Leave a review','Your feedback means a lot to me.','Your name','Social link (optional)','Your review','At least 30 characters','Send','Thank you for your review!','Copy link','Send link','Open on another device','Copied','Entire project','All files and folders','Photo selection','Continue','Jean','Photographer','Instagram','Save contact','Visit website','All photos','Tap the heart to mark favorites','Please try again in 30 seconds','Back to top','View photos'],
+ pt:['Avaliar','Compartilhar','Baixar','Favoritas','Contato','Fotógrafo Jean','Deixe uma avaliação','Sua opinião é muito importante para o meu trabalho.','Seu nome','Rede social (opcional)','Seu comentário','Mínimo de 30 caracteres','Enviar','Obrigado pela avaliação!','Copiar link','Enviar link','Abrir em outro dispositivo','Copiado','Projeto inteiro','Todos os arquivos e pastas','Seleção de fotos','Continuar','Jean','Fotógrafo','Instagram','Salvar contato','Visitar o site','Todas as fotos','Marque as fotos com o coração','Tente novamente em 30 segundos','Início','Ver fotos']
+};
+const paths={
+ review:'M5 17C-2 11 4 3 12 3S26 11 19 17Q14 21 8 19L2 21Z',
+ share:'M3 19Q0 16 2 11Q4 6 13 6V2L22 10L13 18V13Q2 12 5 21Z',
+ down:'M12 2V17M6 11L12 17L18 11M4 21H20',
+ heart:'M12 21L3 12C-3 5 6 -1 12 6C18 -1 27 5 21 12Z',
+ chat:'M5 2H19Q22 2 22 5V15Q22 18 19 18H14L8 22V18H5Q2 18 2 15V5Q2 2 5 2ZM7 10h.4M12 10h.4M17 10h.4',
+ x:'M5 5L19 19M19 5L5 19',next:'M8 5L15 12L8 19',go:'M2 7L12 17L22 7',up:'M12 22V2M6 8L12 2L18 8',
+ copy:'M10 16V2H21V16ZM7 8H3V22H15V19',
+ box:'M12 2V16M6 10L12 16L18 10M5 14H2V22H22V14H19',
+ wa:'M4 17A9 9 0 1 1 8 20L3 21ZM8 7Q7 14 16 16L17 14L14 13L13 14L10 11L11 10L9 7Z',
+ link:'M3 3H21V21H3ZM8 16L16 8M10 8H16V14'
+};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
+const action=(id,k,label,style='')=>'<button class="'+style+'" id="'+id+'" aria-label="'+label+'">'+icon(k)+'</button>';
+export async function mobile({pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,setPhotos,setCurrent,ui}){
+ const L=labels[lang],main=pick('main'),status=pick('#status'),language=pick('#language');
+ ui();
+ const quality=pick("#quality");quality.hidden=true;document.body.append(quality);main.replaceChildren(status);
+ if(!/^[A-Za-z0-9_-]{43}$/.test(token||''))return setStatus(t('invalid'));
+ setStatus(t('loading'));
+ let info,groups=[],items=[];
+ try{
+  info=await api('/api/share');
+  if(!info.folders.length)return setStatus(t('noFolders'));
+  for(const f of info.folders){
+   const {photos}=await api('/api/share/folders/'+encodeURIComponent(f.id));
+   photos.sort((a,b)=>a.displayName.localeCompare(b.displayName,lang,{numeric:true}));
+   groups.push({...f,photos});items.push(...photos)
+  }
+ }catch{return setStatus(t('error'))}
+ if(!items.length)return setStatus(t('empty'));
+ setPhotos(items);
+ const title=info.title||groups[0].title;
+ const base='https://jeansedov.com/gallery/#s='+token;
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
+ const key='album:'+Array.from(new Uint8Array(hash).slice(0,16)).join('.');
+ let saved={};try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
+ const favorites=new Set(items.filter(p=>saved.ids?.includes(p.id)).map(p=>p.id));
+ const persist=()=>{try{localStorage.setItem(key,JSON.stringify({name:saved.name,ids:[...favorites]}))}catch{}};
+ let active=0,only=false,visible=items,revision=0;
+ const icons=['review','share','down','heart','chat'];
+ main.innerHTML=`
+ <section id="hero"><img alt=""><h1></h1><div>${L[5]}</div><a href="/">jeansedov.com</a>${action('go','go',L[31])}</section>
+ <div id="only" hidden><button>${icon('x')}${L[27]}</button></div>
+ <section id="tiles"></section>
+ <footer id="end">${action('top','up',L[30])}<a href="/">jeansedov.com</a></footer>
+ <nav id="dock" hidden>${icons.map((k,i)=>'<button>'+icon(k)+'<span>'+L[i]+'</span></button>').join('')}</nav>
+ <dialog id="light"><img alt=""><header><span></span><div></div>${action('leave','x',t('close'))}</header>
+ <nav>${action('send','share',L[1])}${action('like','heart',L[3])}${action('get','down',L[2])}</nav></dialog>
+ <dialog id="sheet">${action('dismiss','x',t('close'),'dismiss')}<section></section><div id="notice" role="status"></div></dialog>`;
+ const hero=pick('#hero'),tiles=pick('#tiles'),dock=pick('#dock'),light=pick('#light'),sheet=pick('#sheet'),body=pick('#sheet section'),notice=pick('#notice');
+ pick('#hero h1').textContent=title;
+ const settings=document.createElement('label');
+ settings.append(quality);quality.hidden=false;quality.setAttribute('aria-label',t('quality'));
+ pick('#end').append(language,settings);
+ language.onchange=()=>{localStorage.setItem('gallery-language',language.value);location.reload()};
+ const load=async(img,p)=>{try{img.src=await preview(p.id)}catch{img.alt=t('error')}};
+ load(pick('#hero img'),{id:info.coverId||items[0].id});
+ const scrollGrid=()=>{pick('#only button').lastChild.textContent=L[27];pick('#only').hidden=!only;window.scrollTo(0,hero.offsetHeight)};
+ pick('#go').onclick=scrollGrid;
+ pick('#top').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
+ function sync(){dock.hidden=scrollY<Math.min(70,hero.offsetHeight/4);pick('#go').style.opacity=dock.hidden?'1':'0'}
+ addEventListener('scroll',sync,{passive:true});sync();
+ const observer=new IntersectionObserver(entries=>{
+  for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);load(e.target,items[e.target.dataset.index])}
+ },{rootMargin:'500px'});
+ const ratio=p=>Math.max(.45,Math.min(2.4,p.width/p.height||.75));
+ const nodes=new Map(),indices=new Map(items.map((item,i)=>[item,i]));
+ function draw(){
+  observer.disconnect();nodes.clear();tiles.replaceChildren();
+  visible=only?items.filter(p=>favorites.has(p.id)):items;
+  if(!visible.length)tiles.textContent=L[28];
+  for(const g of groups){
+   const list=only?g.photos.filter(p=>favorites.has(p.id)):g.photos;
+   if(!list.length)continue;
+   if(groups.length>1){const h=document.createElement('h2');h.textContent=g.title;tiles.append(h)}
+   for(let i=0;i<list.length;){
+    const remaining=list.length-i;
+    const count=remaining===3&&list.slice(i).every(p=>ratio(p)<1)?3:
+      (remaining===1||ratio(list[i])>=1.35&&remaining!==3&&ratio(list[i+1])<1?1:2);
+    const row=list.slice(i,i+count),strip=document.createElement('div');
+    strip.className='strip';tiles.append(strip);
+    const total=row.reduce((n,p)=>n+ratio(p),0);
+    strip.style.height='calc((100vw - '+(4+4*count)+'px) / '+total+')';
+    for(const p of row){
+     const cell=document.createElement('article'),n=indices.get(p);
+     cell.className='cell';cell.style.flex=String(ratio(p));
+     cell.innerHTML='<button class="openImage"><img alt=""></button><button class="mini get">'+icon('down')+'</button><button class="mini heart">'+icon('heart')+'</button>';
+     const [open,get,heart]=cell.children,img=open.firstChild;
+     img.dataset.index=n;img.alt=p.displayName;img.decoding='async';
+     open.onclick=()=>view(p);get.onclick=()=>savePhoto(p);heart.onclick=()=>toggle(p);
+     get.setAttribute('aria-label',L[2]);heart.setAttribute('aria-label',L[3]);
+     heart.setAttribute('aria-pressed',favorites.has(p.id));nodes.set(p,heart);
+     strip.append(cell);observer.observe(img)
+    }
+    i+=count
+   }
+  }
+ }
+ function toggle(p){
+  favorites.has(p.id)?favorites.delete(p.id):favorites.add(p.id);persist();
+  nodes.get(p)?.setAttribute('aria-pressed',favorites.has(p.id));pick('#like').setAttribute('aria-pressed',favorites.has(p.id));
+  if(only&&!light.open)draw()
+ }
+ draw();
+ const large=pick('#light img');
+ async function view(p){
+  const seq=++revision;active=items.indexOf(p);setCurrent(active);
+  pick('#light header span').textContent=(visible.indexOf(p)+1)+' / '+visible.length;
+  pick('#light header div').textContent=p.displayName;
+  pick('#like').setAttribute('aria-pressed',favorites.has(p.id));
+  const thumb=nodes.get(p)?.parentNode.querySelector('img');
+  large.removeAttribute('src');large.alt=p.displayName;
+  if(!light.open)light.showModal();
+  if(thumb?.naturalWidth){large.src=thumb.src;return}
+  try{const src=await preview(p.id);if(seq===revision)large.src=src}catch{large.alt=t('error')}
+ }
+ const step=d=>view(visible[(visible.indexOf(items[active])+d+visible.length)%visible.length]);
+ pick('#leave').onclick=()=>light.close();
+ light.onclose=()=>{revision++;large.removeAttribute('src');if(only)draw()};
+ pick('#like').onclick=()=>toggle(items[active]);
+ pick('#get').onclick=()=>savePhoto(items[active]);
+ pick('#send').onclick=()=>share(base+'&p='+items[active].id.slice(0,16));
+ let touch;
+ large.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null};
+ large.addEventListener('touchend',e=>{
+  if(!touch||window.visualViewport?.scale>1)return;
+  const dx=e.changedTouches[0].clientX-touch.clientX,dy=e.changedTouches[0].clientY-touch.clientY;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<36)return;
+  e.preventDefault();if(Math.abs(dx)>Math.abs(dy))step(dx<0?1:-1);else if(dy>60)light.close()
+ },{passive:false});
+ large.onclick=e=>step(e.clientX<innerWidth/2?-1:1);
+ light.onkeydown=e=>{if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)};
+ const target=fragment.get('p');
+ if(target&&target.length===16){const p=items.find(p=>p.id.startsWith(target));if(p){scrollGrid();view(p)}}
+ const wide=(id,text,solid=false,k='')=>'<button id="'+id+'" class="wide '+(solid?'solid':'')+'">'+(k?icon(k):'')+text+'</button>';
+ const field=(id,label,max,required=true)=>'<input id="'+id+'" aria-label="'+label+'" placeholder="'+label+'" maxlength="'+max+'" '+(required?'required':'')+'>';
+ function panel(title,html,style=''){
+  notice.textContent='';sheet.className=style;body.innerHTML=(title?'<h2>'+title+'</h2>':'')+html;
+  if(!sheet.open)sheet.showModal();sheet.scrollTop=0
+ }
+ pick('#dismiss').onclick=()=>sheet.close();
+ sheet.onclick=e=>{if(e.target===sheet&&e.clientY<sheet.getBoundingClientRect().top)sheet.close()};
+ function review(){
+  panel(L[6],'<p>'+L[7]+'</p><form>'+field('author',L[8],100)+field('social',L[9],300,false)+'<textarea required minlength="30" maxlength="3000" aria-label="'+L[10]+'" placeholder="'+L[10]+'"></textarea><small>'+L[11]+'</small>'+wide('submitReview',L[12],true)+'</form>');
+  pick('#sheet form').onsubmit=async e=>{
+   e.preventDefault();const btn=pick('#submitReview'),author=pick('#author').value.trim(),message=pick('#sheet textarea').value.trim();
+   if(!author)return pick('#author').focus();
+   if(message.length<30)return pick('#sheet textarea').focus();
+   btn.disabled=true;
+   try{
+    const r=await fetch(service+'/api/share/review',{method:'POST',headers:{'x-gallery-token':token},credentials:'omit',referrerPolicy:'no-referrer',body:JSON.stringify({author,message,contact:pick('#social').value.trim()})});
+    if(!btn.isConnected)return;
+    if(r.ok&&(await r.json()).ok)panel(L[13],'');else notice.textContent=L[29]
+   }catch{if(btn.isConnected)notice.textContent=L[29]}finally{btn.disabled=false}
+  }
+ }
+ function share(url){
+  panel(L[1],wide('copy',L[14],true,'copy')+wide('forward',L[15],false,'share')+'<div class="qrTitle">'+L[16]+'</div>');
+  if(url!==base){
+   const scope=document.createElement('p');scope.className='scope';
+   scope.textContent={ru:'Ссылка откроет этот кадр и даст доступ ко всей галерее по вашей ссылке.',es:'El enlace abre esta foto y permite ver toda tu galería.',en:'This link opens the photo and gives access to your entire gallery.',pt:'O link abre esta foto e dá acesso a toda a sua galeria.'}[lang];
+   body.querySelector('h2').after(scope)
+  }
+  body.append(qr(url));
+  pick('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(url);notice.textContent=L[17]}catch{notice.textContent=url}};
+  pick('#forward').onclick=async()=>{try{
+   if(navigator.share)await navigator.share({url,title});else location.href='mailto:?body='+encodeURIComponent(url)
+  }catch(e){if(e.name!=='AbortError')notice.textContent=url}}
+ }
+ function download(){
+  panel('', '<button class="all">'+icon('box')+'<span><b>'+L[18]+'</b>'+L[19]+'</span>'+icon('next')+'</button>'+(favorites.size?wide('chosen',t('downloadSelected')+' · '+favorites.size):''));
+  const run=list=>{sheet.close();formDownload(list.map(p=>p.id))};
+  pick('#sheet .all').onclick=()=>run(items);
+  if(favorites.size)pick('#chosen').onclick=()=>run(items.filter(p=>favorites.has(p.id)))
+ }
+ function choose(){
+  if(only){allPhotos();return}
+  panel(L[20],'<form>'+field('person',L[8],100)+wide('continue',L[21],true)+'</form>');
+  pick('#person').value=saved.name||'';
+  pick('#sheet form').onsubmit=e=>{
+   e.preventDefault();const person=pick('#person').value.trim();if(!person)return;
+   saved.name=person;persist();sheet.close();only=favorites.size>0;draw();scrollGrid();
+   if(!only){pick('#only').hidden=false;pick('#only button').lastChild.textContent=L[28]}
+  }
+ }
+ function allPhotos(){only=false;draw();scrollGrid()}
+ pick('#only button').onclick=allPhotos;
+ function contact(){
+  panel('',`<div id="identity"><img alt="Jean Sedov" src="/photos/wfolio-about.jpg"><strong>${L[22]}</strong>${L[23]}
+  <a class="number" href="tel:+79334435282">+79334435282</a>
+  <a class="wide" href="https://wa.me/79334435282" rel="noreferrer">${icon('wa')}WhatsApp</a>
+  <a class="wide" href="https://www.instagram.com/sedov55/" rel="noreferrer">${icon('link')}${L[24]}</a>
+  ${wide('vcard',L[25],true)}<a class="site" href="/">${L[26]}</a></div>`,'contact');
+  pick('#vcard').onclick=()=>{
+   const card=['BEGIN:VCARD','VERSION:3.0','N:Sedov;Jean;;;','FN:Jean Sedov','TEL;TYPE=CELL:+79334435282','URL:https://jeansedov.com/','END:VCARD',''].join('\r\n');
+   const a=document.createElement('a');a.download='Jean-Sedov.vcf';a.href=URL.createObjectURL(new Blob([card],{type:'text/vcard'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  }
+ }
+ ;[review,()=>share(base),download,choose,contact].forEach((fn,i)=>dock.children[i].onclick=fn);
+ const refresh=pick('#end').appendChild(document.createElement('button'));
+ refresh.hidden=true;refresh.textContent={ru:'Показать новые фотографии',en:'Show new photos',es:'Ver fotos nuevas',pt:'Ver novas fotos'}[lang];
+ refresh.onclick=()=>location.reload();
+ let checks=0;
+ const timer=setInterval(async()=>{
+  if(++checks>40||!refresh.hidden)return clearInterval(timer);
+  if(document.hidden)return;
+  try{for(const g of groups)if((await api('/api/share/folders/'+encodeURIComponent(g.id))).photos.length>g.photos.length){refresh.hidden=false;break}}catch{}
+ },60000);
+}

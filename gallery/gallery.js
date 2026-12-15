@@ -171,4 +171,12 @@ pick('#viewer').onclose=()=>{revision++;pick('#viewerImage').removeAttribute('sr
 pick('#viewerImage').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();showPhoto(current+(e.clientX-r.left<r.width/2?-1:1))};
 pick('#viewer').onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key))showPhoto(current+(e.key==='ArrowRight'?1:-1))};
 pick('#closeParts').onclick=()=>pick('#archives').close();
-pick('#language').onchange=e=>{lang=e.target.value;localStorage.setItem('gallery-language',lang);ui();if(photos.length)renderPhotos()};pick('#selectAll').onclick=()=>{const all=photos.every(p=>selected.has(p.id));for(const p of photos)all?selected.delete(p.id):selected.add(p.id);ui()};pick('#downloadSelected').onclick=()=>formDownload([...selected]);pick('#downloadAll').onclick=()=>formDownload(photos.map(p=>p.id));pick('#closeViewer').onclick=()=>pick('#viewer').close();start();
+pick('#language').onchange=e=>{lang=e.target.value;localStorage.setItem('gallery-language',lang);ui();if(photos.length)renderPhotos()};pick('#selectAll').onclick=()=>{const all=photos.every(p=>selected.has(p.id));for(const p of photos)all?selected.delete(p.id):selected.add(p.id);ui()};pick('#downloadSelected').onclick=()=>formDownload([...selected]);pick('#downloadAll').onclick=()=>formDownload(photos.map(p=>p.id));pick('#closeViewer').onclick=()=>pick('#viewer').close();
+const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
+phone.addEventListener('change',()=>location.reload());
+if(phone.matches){
+ document.body.classList.add('phone');
+ const {mobile}=await import('./mobile.js?v=6');
+ await mobile({pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,
+   setPhotos:items=>{photos=items},setCurrent:n=>{current=n},ui});
+}else start();
