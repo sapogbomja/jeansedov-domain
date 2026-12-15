@@ -57,12 +57,12 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  }[lang];
  const icons=['review','share','down','heart','chat'];
  main.innerHTML=`
- <section id="hero"><img alt=""><h1></h1><div class="by">${L[5]}<a href="/">jeansedov.com</a></div>${action('go',desktop?'up':'go',L[31])}</section>
+ <section id="hero"><div id="cover"><img alt=""></div><h1></h1><div class="by">${L[5]}<a href="/">jeansedov.com</a></div>${action('go',desktop?'up':'go',L[31])}</section>
  <div id="only" hidden><button>${icon('x')}${L[27]}</button></div>
  <section id="tiles"></section>
  <footer id="end">${action('top','up',L[30])}<a href="/">jeansedov.com</a></footer>
  <nav id="dock" hidden>${icons.map((k,i)=>'<button>'+icon(k)+'<span>'+L[i]+'</span></button>').join('')}</nav>
- <dialog id="light"><img alt=""><header><span></span><div></div>${action('leave','x',t('close'))}</header>
+ <dialog id="light"><div id="stage"><img alt=""></div><header><span></span><div></div>${action('leave','x',t('close'))}</header>
  <nav>${action('send','share',L[1])}${action('like','heart',L[3])}${action('get','down',L[2])}</nav></dialog>
  <dialog id="sheet">${action('dismiss','x',t('close'),'dismiss')}<section></section><div id="notice" role="status"></div></dialog>`;
  const hero=pick('#hero'),tiles=pick('#tiles'),dock=pick('#dock'),light=pick('#light'),sheet=pick('#sheet'),body=pick('#sheet section'),notice=pick('#notice');
@@ -82,13 +82,51 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  settings.append(quality);quality.hidden=false;quality.setAttribute('aria-label',t('quality'));
  pick('#end').append(language,settings);
  language.onchange=()=>{localStorage.setItem('gallery-language',language.value);location.reload()};
+ // Detect only centered white mats on all four sides. Work on a small,
+ // disposable copy in this browser. The download and source URL stay intact.
+ const frames=new Map();
+ function measure(img){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=320;
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(img,0,0,320,320);
+  const data=ctx.getImageData(0,0,320,320).data;
+  function edge(start,line,step){
+   for(let i=0;i<115;i++){
+    let dark=0;
+    for(let j=0;j<320;j++){
+     const q=(start+i*line+j*step)*4;
+     if(Math.min(data[q],data[q+1],data[q+2])<247&&++dark>=6)return i
+    }
+   }
+   return 0
+  }
+  const l=edge(0,1,320),r=edge(319,-1,320),u=edge(0,320,1),d=edge(319*320,-320,1);
+  if(Math.min(l,r,u,d)<3||Math.abs(l-r)>3||Math.abs(u-d)>3)return null;
+  const x=1-(Math.max(l,r)+1)/160,y=1-(Math.max(u,d)+1)/160;
+  return {x,y,aspect:img.naturalWidth*x/(img.naturalHeight*y)}
+ }
+ function fit(img,id){
+  if(!frames.has(id)){
+   try{frames.set(id,measure(img))}catch{return}
+  }
+  const frame=frames.get(id);
+  if(!frame)return;
+  img.style.setProperty('--x',frame.x);
+  img.style.setProperty('--y',frame.y);
+  img.style.setProperty('--ratio',frame.aspect);
+  img.classList.add('trimmed');
+  return frame.aspect
+ }
+ const cover=pick('#hero img');
+ cover.onload=()=>fit(cover,cover.dataset.id);
  watch(pick('#hero img'),info.coverId||items[0].id);
  const scrollGrid=()=>{pick('#only button').lastChild.textContent=L[27];pick('#only').hidden=!only;window.scrollTo(0,hero.offsetHeight)};
  pick('#go').onclick=scrollGrid;
  pick('#top').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
  function sync(){if(desktop){dock.hidden=false;dock.lastElementChild.hidden=scrollY<70;return}dock.hidden=scrollY<Math.min(70,hero.offsetHeight/4);pick('#go').style.opacity=dock.hidden?'1':'0'}
  addEventListener('scroll',sync,{passive:true});sync();
- const ratio=p=>Math.max(.45,Math.min(2.4,p.width/p.height||.75));
+ const ratio=p=>frames.get(p.id)?.aspect||Math.max(.45,Math.min(2.4,p.width/p.height||.75));
  const nodes=new Map(),indices=new Map(items.map((item,i)=>[item,i]));
  const selection=new Set();
  const bar=document.createElement('aside');
@@ -131,8 +169,11 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
     const count=rowSize(list,i);
     const row=list.slice(i,i+count),strip=document.createElement('div');
     strip.className='strip';tiles.append(strip);
-    const total=row.reduce((n,p)=>n+ratio(p),0);
-    strip.style.height='calc((100cqw - '+((desktop?2:4)*(count-1))+'px) / '+total+')';
+    function resizeRow(){
+     const total=row.reduce((n,p)=>n+ratio(p),0);
+     strip.style.height='calc((100cqw - '+((desktop?2:4)*(count-1))+'px) / '+total+')';
+    }
+    resizeRow();
     if(i===0&&desktop){
      const jump=document.createElement('button');jump.textContent=g.title||L[27];
      jump.onclick=()=>strip.scrollIntoView({behavior:'smooth'});folders.append(jump)
@@ -159,6 +200,10 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
       cell.append(send,check);
       for(const b of [send,get,heart,check])b.title=b.getAttribute('aria-label')
      }
+     img.onload=()=>{
+      const aspect=fit(img,p.id);
+      if(aspect){cell.style.flex=String(aspect);resizeRow()}
+     };
      strip.append(cell);watch(img,p.id)
     }
     i+=count
@@ -171,11 +216,12 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   if(only&&!light.open)draw()
  }
  draw();
- const large=pick('#light img');
+ const large=pick('#light img'),stage=pick('#stage');
+ large.onload=()=>fit(large,items[active].id);
  let owned,fullscreen=false;
  function resetView(){
   release(owned);owned=null;
-  large.classList.remove('magnified');
+  stage.classList.remove('magnified');large.classList.remove('trimmed');
   if(desktop)pick('#zoom').setAttribute('aria-pressed',false)
  }
  async function view(p){
@@ -198,11 +244,11 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  if(desktop){
   pick('#prev').onclick=()=>step(-1);pick('#next').onclick=()=>step(1);
   pick('#zoom').onclick=()=>{
-   large.style.transformOrigin='center';
-   pick('#zoom').setAttribute('aria-pressed',large.classList.toggle('magnified'))
+   stage.style.transformOrigin='center';
+   pick('#zoom').setAttribute('aria-pressed',stage.classList.toggle('magnified'))
   };
-  large.onmousemove=e=>{
-   if(large.classList.contains('magnified'))large.style.transformOrigin=e.clientX+'px '+e.clientY+'px'
+  stage.onmousemove=e=>{
+   if(stage.classList.contains('magnified'))stage.style.transformOrigin=e.clientX+'px '+e.clientY+'px'
   };
   const full=pick('#full');full.hidden=!document.fullscreenEnabled;
   document.addEventListener('fullscreenchange',()=>fullscreen=document.fullscreenElement===document.documentElement);
@@ -212,14 +258,14 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   }
  }
  let touch;
- large.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null};
- large.addEventListener('touchend',e=>{
+ stage.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null};
+ stage.addEventListener('touchend',e=>{
   if(!touch||window.visualViewport?.scale>1)return;
   const dx=e.changedTouches[0].clientX-touch.clientX,dy=e.changedTouches[0].clientY-touch.clientY;
   if(Math.max(Math.abs(dx),Math.abs(dy))<36)return;
   e.preventDefault();if(Math.abs(dx)>Math.abs(dy))step(dx<0?1:-1);else if(dy>60)light.close()
  },{passive:false});
- large.onclick=e=>large.classList.contains("magnified")?pick("#zoom").click():step(e.clientX<innerWidth/2?-1:1);
+ stage.onclick=e=>stage.classList.contains("magnified")?pick("#zoom").click():step(e.clientX<innerWidth/2?-1:1);
  light.onkeydown=e=>{if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)};
  const target=fragment.get('p');
  if(target&&target.length===16){const p=items.find(p=>p.id.startsWith(target));if(p){scrollGrid();view(p)}}

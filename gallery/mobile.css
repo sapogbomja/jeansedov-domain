@@ -16,7 +16,7 @@ button,select{font:inherit;cursor:pointer}
 .album svg{display:block;width:20px;height:20px;stroke:currentColor;stroke-width:1.45;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .album .message{color:#ccc;text-align:center}
 #hero{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:start;justify-content:end;padding:40px 8% 45px;overflow:hidden}
-#hero img,#hero:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+#cover,#hero:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 #hero:after{content:"";background:linear-gradient(#0004,#0005 45%,#0009);z-index:-1}
 #hero h1{font:400 clamp(32px,10.2vw,56px)/1.1 "Tenor Sans",Georgia,serif;text-transform:uppercase;overflow-wrap:anywhere;max-width:100%;margin:0 0 20px}
 #hero a{margin-top:9px}
@@ -104,7 +104,7 @@ html:has(.album dialog[open]){overflow:hidden}
 #light img{user-select:none}
 .desktop{--edge:clamp(22px,3.3vw,48px)}
 .desktop #hero{padding:60px var(--edge) 60px 50%;justify-content:center;text-align:center;align-items:center}
-.desktop #hero img{width:calc(50% - var(--edge))}
+.desktop #cover{width:calc(50% - var(--edge))}
 .desktop #hero:after{display:none}
 .desktop #hero h1{font-size:clamp(32px,4.05vw,76px);margin:0 0 24px}
 .desktop .by a{display:inline-block;border-left:1px solid #999;margin:0 0 0 12px;padding-left:12px}
@@ -147,11 +147,27 @@ html:has(.album dialog[open]){overflow:hidden}
 .desktop #like{order:-1}
 .desktop #light #get{position:fixed;left:50%;transform:translateX(-50%);gap:8px;width:auto;padding:0 16px}
 .desktop #light svg{width:22px;height:22px}
-.desktop #light img{padding:62px 0 54px;cursor:pointer}
-.desktop #light img.magnified{transform:scale(2);cursor:zoom-out}
+.desktop #stage{inset:62px 0 54px;cursor:pointer}
+.desktop #stage.magnified{transform:scale(2);cursor:zoom-out}
 .desktop #light #zoom svg{fill:none;stroke:currentColor}
 .desktop #light #zoom[aria-pressed=true]{background:#ffffff26}
 #prev,#next{position:absolute;top:calc(50% - 50px);width:70px;height:100px}
 #next{right:0}
 #prev{left:0}
 #light :is(#prev,#next) svg{width:36px;height:36px;stroke-width:1.1}
+
+#cover,.cell .openImage,#stage{container-type:size;overflow:hidden}
+#cover img{display:block;width:100%;height:100%;object-fit:cover}
+#stage{position:absolute;inset:0;touch-action:pinch-zoom}
+#cover img.trimmed,.cell img.trimmed,#stage img.trimmed{
+ position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);
+ width:calc(max(100cqw,100cqh * var(--ratio)) / var(--x));
+ height:calc(max(100cqh,100cqw / var(--ratio)) / var(--y));
+ object-fit:fill
+}
+#stage img.trimmed{
+ width:calc(min(100cqw,100cqh * var(--ratio)) / var(--x));
+ height:calc(min(100cqh,100cqw / var(--ratio)) / var(--y));
+ clip-path:inset(calc(50% - 50% * var(--y)) calc(50% - 50% * var(--x)))
+}
+.cell img:not([src]),#cover img:not([src]){visibility:hidden}
