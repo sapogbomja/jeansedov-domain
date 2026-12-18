@@ -41,6 +41,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  }catch{return setStatus(t('error'))}
  if(!items.length)return setStatus(t('empty'));
  setPhotos(items);
+ window.dispatchEvent(new Event('gallery-ready'));
  const title=info.title||groups[0].title;
  const base='https://jeansedov.com/gallery/#s='+token;
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
@@ -338,12 +339,12 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  pick('#only button').onclick=allPhotos;
  function contact(){
   panel('',`<div id="identity"><img alt="Jean Sedov" src="/photos/wfolio-about.jpg"><strong>${L[22]}</strong>${L[23]}
-  <a class="number" href="tel:+79334435282">+79334435282</a>
-  <a class="wide" href="https://wa.me/79334435282" rel="noreferrer">${icon('wa')}WhatsApp</a>
+  <a class="number" href="tel:+525664220543">+525664220543</a>
+  <a class="wide" href="https://wa.me/525664220543?text=Hola%2C%20Jean.%20Tengo%20una%20pregunta%20sobre%20mi%20galer%C3%ADa." rel="noreferrer">${icon('wa')}WhatsApp</a>
   <a class="wide" href="https://www.instagram.com/sedov55/" rel="noreferrer">${icon('link')}${L[24]}</a>
   ${wide('vcard',L[25],true)}<a class="site" href="/">${L[26]}</a></div>`,'contact');
   pick('#vcard').onclick=()=>{
-   const card=['BEGIN:VCARD','VERSION:3.0','N:Sedov;Jean;;;','FN:Jean Sedov','TEL;TYPE=CELL:+79334435282','URL:https://jeansedov.com/','END:VCARD',''].join('\r\n');
+   const card=['BEGIN:VCARD','VERSION:3.0','N:Sedov;Jean;;;','FN:Jean Sedov','TEL;TYPE=CELL:+525664220543','URL:https://jeansedov.com/','END:VCARD',''].join('\r\n');
    const a=document.createElement('a');a.download='Jean-Sedov.vcf';a.href=URL.createObjectURL(new Blob([card],{type:'text/vcard'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
   }
  }

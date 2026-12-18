@@ -16,7 +16,7 @@ new ResizeObserver(([entry]) => {
 const homeLink=siteNav.querySelector('[data-nav="home"]');const packagesLink=siteNav.querySelector('[data-i="navServices"]');const reviewsLink=siteNav.querySelector('[data-i="navReviews"]');const sessionsLink=siteNav.querySelector('[data-copy="navSessions"]');
 homeLink.href='#/';packagesLink.href='#/services';reviewsLink.href='#/reviews';
 const menuSettings=window.SITE_CONTENT?.menu||{};const customPages=window.SITE_CONTENT?.customPages||[];const menuNodes={home:homeLink,services:packagesLink,sessions:sessionsLink,stories:document.querySelector('.menu-holder'),reviews:reviewsLink};
-const sectionsByPage={home:['hero','about','home-contact'],services:['service-cover','wedding-packages'],sessions:['sessions','home-contact','session-grid'],reviews:['reviews']};
+const sectionsByPage={home:['hero','about','stories','home-contact'],services:['service-cover','wedding-packages'],sessions:['sessions','home-contact','session-grid'],reviews:['reviews']};
 for(const page of customPages){const link=document.createElement('a');link.href='#/page/'+page.id;link.dataset.customPage=page.id;menuNodes['custom:'+page.id]=link;const section=document.createElement('section');section.className='custom-page';section.id='custom-'+page.id;const heading=document.createElement('h1');heading.dataset.customTitle=page.id;section.append(heading);page.blocks.forEach((block,i)=>{if(block.type==='text'){const p=document.createElement('p');p.dataset.customText=page.id+':'+i;section.append(p)}else if(block.type==='image'){const image=document.createElement('img');image.src=block.src;image.alt='';image.loading='lazy';section.append(image)}});document.querySelector('main').append(section);sectionsByPage['page/'+page.id]=[section.id]}
 for(const [key,node] of Object.entries(menuNodes)){if(menuSettings[key]===false)node.classList.add('route-hidden')}const navOrder=window.SITE_CONTENT?.menuOrder||Object.keys(menuNodes);for(const key of navOrder){if(menuNodes[key])siteNav.append(menuNodes[key])}siteNav.append(document.querySelector('#language'));
 let pageBeforeStory='home';let currentPage='home';const showStory=show;const originalClose=closeAlbum;
@@ -72,7 +72,7 @@ function drawPage(){if(!viewer.hidden)closeViewer();let path=location.hash.slice
  setVisibleSections(page);
  if(page==='sessions') renderSessionGrid();
  for(const [key,link] of Object.entries(menuNodes)){if(key===page||key==='custom:'+page.replace(/^page\//,''))link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
- document.querySelector('.series-menu').hidden=true;document.querySelector('#seriesToggle').setAttribute('aria-expanded','false');window.scrollTo(0,0)
+ document.querySelector('.series-menu').hidden=true;document.querySelector('#seriesToggle').setAttribute('aria-expanded','false');window.scrollTo({top:0,behavior:'instant'})
 }
 show=function(index){pageBeforeStory=currentPage;location.hash='#/story/'+(portfolio[index].id||index)};document.querySelector('#close').onclick=()=>{originalClose();location.hash=pageBeforeStory==='home'?'#/':'#/'+pageBeforeStory};
 window.addEventListener('hashchange',drawPage);document.querySelector('#language').addEventListener('change',()=>{localizePages();if(document.querySelector('#overlay').classList.contains('open'))showStory(lastAlbumIndex)});

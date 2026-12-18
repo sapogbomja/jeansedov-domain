@@ -23,7 +23,7 @@
       image.alt = '';
       image.className = 'hero-slide';
       image.fetchPriority = 'low';
-      image.sizes = '100vw';
+      image.sizes = base.sizes;
       image.srcset = path + '-mobile.webp 1200w, ' + path + '.jpg 2560w';
       image.src = path + '.jpg';
       hero.insertBefore(image, hero.querySelector('.cover-shade'));
