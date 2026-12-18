@@ -1,14 +1,10 @@
 const feedRows = [
-  [["photos/feed/01.jpg",1440,1800],["photos/feed/02.jpg",1440,1800],["photos/feed/03.jpg",1440,1800]],
-  [["photos/feed/04.jpg",1440,1800],["photos/feed/05.jpg",1440,960]],
-  [["photos/feed/06.jpg",1440,1920],["photos/feed/07.jpg",1440,1920],["photos/feed/08.jpg",1440,1798]],
-  [["photos/feed/09.jpg",1440,1796],["photos/feed/10.jpg",1440,1797]],
-  [["photos/feed/11.jpg",1440,1800],["photos/feed/12.jpg",1440,1800],["photos/feed/13.jpg",1440,1798]],
-  [["photos/feed/14.jpg",1440,960],["photos/feed/15.jpg",1440,1800]],
-  [["photos/feed/16.jpg",1440,1800],["photos/feed/17.jpg",1440,1800],["photos/feed/18.jpg",1440,1800]],
-  [["photos/feed/19.jpg",1440,1800],["photos/feed/20.jpg",1440,1800]],
-  [["photos/feed/21.jpg",1440,1800],["photos/feed/22.jpg",1440,1797],["photos/feed/23.jpg",1440,1800]],
-  [["photos/feed/24.jpg",1440,960],["photos/feed/25.jpg",1440,1920]]
+  [["photos/zhenih-obeschal-ne-sbezhat-28.jpg",1600,1067],["photos/zhenih-obeschal-ne-sbezhat-24.jpg",1067,1600]],
+  [["photos/davay-bez-nezhnostey-25.jpg",1067,1600],["photos/album-1-43.jpg",1600,1067]],
+  [["photos/feed/editorial-65.jpg",1440,1800],["photos/feed/editorial-0.jpg",1440,1800],["photos/feed/editorial-43.jpg",1440,1800]],
+  [["photos/tortes-43.jpg",1600,1066],["photos/davay-bez-nezhnostey-24.jpg",1059,1600]],
+  [["photos/tortes-46.jpg",1066,1600],["photos/feed/editorial-20.jpg",1440,1800]],
+  [["photos/feed/editorial-18.jpg",1440,1800],["photos/tortes-63.jpg",1600,1066]]
 ];
 const feedPaths = feedRows.flat().map(([src]) => src);
 function feedLabel(index) {
@@ -19,7 +15,7 @@ function renderFeed() {
   const root = document.getElementById('feed-rows');
   if (root.childElementCount) return;
   let index = 0;
-  for (const [r,photos] of feedRows.entries()) {
+  for (const photos of feedRows) {
     const row = document.createElement('div');
     row.className = 'feed-row';
     row.style.setProperty('--columns',photos.map(([,w,h])=>w/h+'fr').join(' '));
@@ -27,7 +23,7 @@ function renderFeed() {
       const n = index++;
       const button = document.createElement('button');
       button.type = 'button';
-      if (photos.length===3 ? position===(r%4===0?0:2) : photos.some(([,w,h])=>w>h)) button.className='wide';
+      if (photos.length !== 3 || position === 0) button.className='wide';
       const image = new Image(width,height);
       image.alt = feedLabel(n);
       image.loading = 'lazy';
