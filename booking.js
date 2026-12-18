@@ -17,11 +17,6 @@
   ig.rel='noopener noreferrer';
   group.append(button,ig);
  }
- const work=document.querySelector('.show-work');
- work.onclick=e=>{
-  e.preventDefault();
-  document.querySelector('#stories').scrollIntoView({behavior:'smooth'});
- };
  function refresh(){
   const t=T[lang],sessions=currentPage==='sessions';
   document.querySelector('#home-contact h2').textContent=sessions?t.sessionContact:t.homeContactTitle;

@@ -46,7 +46,7 @@
    if(album)return 'Серия · '+album.title;
   }
   if(/^\/page\/page-[a-z0-9-]+$/.test(path))return document.querySelector('a[href="#'+path+'"]')?.textContent.trim()||'Страница сайта';
-  return ({'/services':'Свадебные пакеты','/sessions':'Фотосессии','/reviews':'Отзывы'})[path]||'Главная';
+  return ({'/stories':'Фотосерии','/services':'Свадебные пакеты','/sessions':'Фотосессии','/reviews':'Отзывы'})[path]||'Главная';
  }
  function track(){
   try{
