@@ -184,6 +184,11 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
      cell.className='cell';cell.style.flex=String(ratio(p));
      cell.innerHTML='<button class="openImage"><img alt=""></button><button class="mini get">'+icon('down')+'</button><button class="mini heart">'+icon('heart')+'</button>';
      const [open,get,heart]=cell.children,img=open.firstChild;
+     if(p.mimeType?.startsWith('video/')){
+      const badge=document.createElement('span');badge.textContent='▶  '+p.displayName.split('.').pop().toUpperCase();
+      badge.style.cssText='position:absolute;top:10px;left:10px;color:white;background:#0009;padding:5px 9px;border-radius:6px;font:12px system-ui;pointer-events:none';
+      open.append(badge)
+     }
      img.dataset.index=n;img.alt=p.displayName;img.decoding='async';
      open.onclick=()=>view(p);get.onclick=()=>savePhoto(p);heart.onclick=()=>toggle(p);
      get.setAttribute('aria-label',L[2]);heart.setAttribute('aria-label',L[3]);

@@ -40,6 +40,7 @@ pick('#closeSave').onclick=()=>saveDialog.close();
 saveDialog.onclose=clearSave;
 async function savePhoto(photo){
  if(!photo||saveDialog.open)return;
+ if(photo.mimeType)return submitDownload([photo.id],'original');
  clearSave();
  requestController=new AbortController();
  const {signal}=requestController,labels=saveLabels[lang],variant=pick('#quality').value;
@@ -118,7 +119,10 @@ function formDownload(ids){
   }
   dialog.showModal();return;
  }
- const f=document.createElement('form');f.method='POST';f.action=service+'/gallery/archive';f.style.display='none';for(const [name,value] of [['share',token],['photoIds',JSON.stringify(ids)],['variant',pick('#quality').value]]){const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;f.append(el)}document.body.append(f);f.submit();setTimeout(()=>f.remove(),60000)}
+ submitDownload(ids,pick('#quality').value)
+}
+function submitDownload(ids,variant){
+ const f=document.createElement('form');f.method='POST';f.action=service+'/gallery/archive';f.style.display='none';for(const [name,value] of [['share',token],['photoIds',JSON.stringify(ids)],['variant',variant]]){const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;f.append(el)}document.body.append(f);f.submit();setTimeout(()=>f.remove(),60000)}
 function setStatus(value){pick('#status').textContent=value;pick('#status').hidden=!value}
 // Keep only nearby previews in memory. A failed image must request a fresh URL.
 const pending=new Set(), tracked=new Map();
@@ -166,6 +170,6 @@ pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=11');
+const {album}=await import('./mobile.js?v=12');
 await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,
  setPhotos:items=>{photos=items},desktop:!phone.matches,ui});
