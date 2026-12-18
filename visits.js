@@ -1,0 +1,53 @@
+(()=>{
+ 'use strict';
+ if(!['jeansedov.com','www.jeansedov.com'].includes(location.hostname)||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return;
+ const gallery=location.pathname.startsWith('/gallery/');
+ const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'});
+ let memory,previous;
+ function visitor(){
+  const day=calendar.format(Date.now());
+  if(memory?.day===day)return memory.id;
+  try{
+   const saved=JSON.parse(localStorage.getItem('js.daily'));
+   if(saved?.day===day&&typeof saved.id==='string')return (memory=saved).id;
+  }catch{}
+  memory={day,id:crypto.randomUUID()};
+  try{localStorage.setItem('js.daily',JSON.stringify(memory))}catch{}
+  return memory.id;
+ }
+ const tag=new URLSearchParams(location.search).get('utm_source')?.trim().toLowerCase();
+ let source='direct';
+ if(tag&&/^[\p{L}\p{N} ._-]{1,80}$/u.test(tag))source=tag;
+ else if(document.referrer){
+  try{
+   const host=new URL(document.referrer).hostname.replace(/^www\./,'');
+   if(host!=='jeansedov.com'&&/^[a-z0-9.-]{1,80}$/.test(host))source=host;
+  }catch{}
+ }
+ function pageName(){
+  if(gallery)return 'Клиентская галерея';
+  const path=location.hash.slice(1).split('?')[0];
+  const story=path.match(/^\/story\/([a-z0-9-]+)$/);
+  if(story&&typeof portfolio!=='undefined'){
+   const album=/^\d+$/.test(story[1])?portfolio[Number(story[1])]:portfolio.find(a=>a.id===story[1]);
+   if(album)return 'Серия · '+album.title;
+  }
+  if(/^\/page\/page-[a-z0-9-]+$/.test(path))return document.querySelector('a[href="#'+path+'"]')?.textContent.trim()||'Страница сайта';
+  return ({'/services':'Свадебные пакеты','/sessions':'Фотосессии','/reviews':'Отзывы'})[path]||'Главная';
+ }
+ function track(){
+  try{
+   const page=pageName().replace(/[?#=&\u0000-\u001f]/g,' ').slice(0,120);
+   if(page===previous)return;
+   previous=page;
+   fetch('https://jean-gallery-security-test.sapogbomja.chatgpt.site/api/visit',{
+    method:'POST',credentials:'omit',keepalive:true,referrerPolicy:'strict-origin',
+    body:JSON.stringify({visitor:visitor(),source,page,test:tag==='jean_test'})
+   }).catch(()=>{});
+  }catch{}
+ }
+ if(document.prerendering)document.addEventListener('prerenderingchange',track,{once:true});
+ else track();
+ if(!gallery)addEventListener('hashchange',track);
+ addEventListener('pageshow',event=>{if(event.persisted){previous=null;track()}});
+})();
