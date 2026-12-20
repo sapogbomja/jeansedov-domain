@@ -1,3 +1,4 @@
+import {parseEntry,showEntry} from './entry.js?v=20';
 import {bytes,weight} from './sizes.js?v=19';
 import {ZipStore} from './zip-store.js?v=19';
 const strings={
@@ -14,12 +15,16 @@ const saveLabels={
  pt:['Salvar foto','Toque em Compartilhar e depois em Salvar Imagem.','Toque e segure a foto e escolha Salvar em Fotos.','Compartilhar','Salvar arquivo','Toque e segure a foto ou clique com o botão direito para salvar.']
 };
 for(const [key,labels] of Object.entries(saveLabels))strings[key].saveImage=labels[0];
-const allowed=['es','en','ru','pt'],pick=n=>document.querySelector(n),fragment=new URLSearchParams(location.hash.slice(1)),token=fragment.get('s');
+const allowed=['es','en','ru','pt'],pick=n=>document.querySelector(n);
+let token;
 const branded=location.origin==='https://jeansedov.com';
 const service=branded?'https://jean-gallery-security-test.sapogbomja.chatgpt.site':'';
 const preferred=navigator.language.slice(0,2).toLowerCase();
-let lang=allowed.includes(localStorage.getItem('gallery-language'))?localStorage.getItem('gallery-language'):allowed.includes(preferred)?preferred:'es';
-window.addEventListener('hashchange',()=>location.reload());
+let lang=allowed.includes(preferred)?preferred:'es';
+try{
+ const saved=localStorage.getItem('gallery-language');
+ if(allowed.includes(saved))lang=saved
+}catch{}
 const partsTitle={ru:'Скачать ZIP',es:'Descargar ZIP',en:'Download ZIP',pt:'Baixar ZIP'};
 let photos=[];
 const t=key=>strings[lang][key];
@@ -27,7 +32,7 @@ function ui(){document.documentElement.lang=lang;pick('#language').value=lang;do
  pick('#closeSave').setAttribute('aria-label',t('close'));
  pick('#archives h2').textContent=partsTitle[lang];
  pick('#closeParts').setAttribute('aria-label',t('close'));}
-async function api(path){const response=await fetch(service+path,{credentials:'omit',headers:{'x-gallery-token':token},cache:'no-store',referrerPolicy:'no-referrer'});if(!response.ok)throw new Error('unavailable');if(response.headers.get('content-type')?.startsWith('image/'))return {blob:await response.blob()};return response.json()}
+async function api(path){const response=await fetch(service+path,{credentials:'omit',headers:{'x-gallery-token':token},cache:'no-store',referrerPolicy:'no-referrer'});if(!response.ok)throw Object.assign(new Error('unavailable'),{status:response.status});if(response.headers.get('content-type')?.startsWith('image/'))return {blob:await response.blob()};return response.json()}
 const saveDialog=pick('#saveDialog'),exportPhoto=pick('#exportPhoto'),hint=pick('#saveHint'),fullPhoto=pick('#fullPhoto');
 let requestController,objectURL;
 function clearSave(){
@@ -346,6 +351,43 @@ pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=19');
-await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,
- setPhotos:items=>{photos=items},desktop:!phone.matches,ui});
+const {album}=await import('./mobile.js?v=20');
+const initialStatus=pick('#status'),controls=pick('#language').parentElement;
+function recover(reason){
+ showEntry(lang,reason,openGallery)
+}
+async function openGallery(fragment,language=lang){
+ lang=language;
+ token=fragment.get('s');
+ // Pasted credentials stay on this page, even if the browser drops hashes
+ // on external navigation. Never navigate to a URL supplied in the input.
+ const clean=new URL(location.href);
+ if(clean.searchParams.has('s'))clean.search='';
+ clean.hash=fragment.toString();
+ if(clean.href!==location.href)history.replaceState(null,'',clean);
+ controls.append(pick('#language'));
+ pick('main').replaceChildren(initialStatus);
+ await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,recover,
+  setPhotos:items=>{photos=items},desktop:!phone.matches,ui})
+}
+function addressEntry(){
+ return parseEntry(location.hash||(new URLSearchParams(location.search).has('s')?location.search:''))
+}
+function resumeEntry(){
+ const params=addressEntry();
+ if(pick('#entry')&&params)openGallery(params,pick('#language').value)
+}
+window.addEventListener('hashchange',()=>{
+ if(pick('#entry'))resumeEntry();
+ else location.reload()
+});
+const initial=addressEntry();
+if(initial)await openGallery(initial);
+else{
+ ui();recover('missing');
+ // Some in-app browsers supply the fragment after the initial navigation.
+ const initialPanel=pick('#entry');
+ const delayed=()=>{if(initialPanel.isConnected)resumeEntry()};
+ window.addEventListener('pageshow',delayed,{once:true});
+ setTimeout(delayed,500)
+}

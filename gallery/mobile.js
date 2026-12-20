@@ -24,11 +24,10 @@ const paths={
 };
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const action=(id,k,label,style='')=>'<button class="'+style+'" id="'+id+'" aria-label="'+label+'">'+icon(k)+'</button>';
-export async function album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,setPhotos,release,desktop,ui}){
+export async function album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,recover,setPhotos,release,desktop,ui}){
  const L=labels[lang],main=pick('main'),status=pick('#status'),language=pick('#language');
  ui();
  const quality=pick("#quality");quality.hidden=true;document.body.append(quality);main.replaceChildren(status);
- if(!/^[A-Za-z0-9_-]{43}$/.test(token||''))return setStatus(t('invalid'));
  setStatus(t('loading'));
  let info,groups=[],items=[];
  try{
@@ -48,7 +47,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
    for(const p of g.photos)p.archiveFolder=name
   }
   items=groups.flatMap(g=>g.photos)
- }catch{return setStatus(t('error'))}
+ }catch(e){return recover(e.status===404?'denied':'network')}
  if(!items.length)return setStatus(t('empty'));
  setPhotos(items);
  window.dispatchEvent(new Event('gallery-ready'));
