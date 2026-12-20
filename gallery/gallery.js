@@ -1,4 +1,5 @@
-import {ZipStore} from './zip-store.js?v=18';
+import {bytes,weight} from './sizes.js?v=19';
+import {ZipStore} from './zip-store.js?v=19';
 const strings={
  es:{quality:'Elige el tamaño',original:'Tamaño original',social:'Para redes sociales',eyebrow:'Tu galería privada',title:'Su historia',intro:'Revivan cada momento, elijan sus fotos favoritas y descárguenlas.',selectAll:'Seleccionar todas',clear:'Quitar selección',downloadSelected:'Descargar selección',downloadAll:'Descargar carpeta',select:'Elegir',selected:'Elegida ✓',loading:'Cargando fotografías…',invalid:'Esta galería no está disponible. Comprueba el enlace o contacta con tu fotógrafo.',empty:'Esta carpeta todavía no tiene fotografías.',noFolders:'Esta galería todavía no tiene carpetas disponibles.',error:'No se pudieron cargar las fotografías. Inténtalo de nuevo.',count:n=>`${n} seleccionadas`,close:'Cerrar',open:'Abrir fotografía',name:'Foto'},
  en:{quality:'Choose size',original:'Original size',social:'For social media',eyebrow:'Your private gallery',title:'Your story',intro:'Relive each moment, choose your favorites and download your photographs.',selectAll:'Select all',clear:'Clear selection',downloadSelected:'Download selected',downloadAll:'Download folder',select:'Select',selected:'Selected ✓',loading:'Loading photographs…',invalid:'This gallery is unavailable. Check your link or contact your photographer.',empty:'There are no photographs in this folder yet.',noFolders:'This gallery has no available folders yet.',error:'Photos could not be loaded. Please try again.',count:n=>`${n} selected`,close:'Close',open:'Open photograph',name:'Photo'},
@@ -111,7 +112,14 @@ async function fetchEntry(p,signal,progress,variant){
      res=await fetch(service+'/gallery/archive',{method:'POST',signal:task.signal,credentials:'omit',referrerPolicy:'strict-origin',redirect:'error',
      body:new URLSearchParams({share:token,photoIds:JSON.stringify([p.id]),variant})});
     if(!res.ok||!/^(image|video)\//.test(res.headers.get('content-type')||''))throw Error('unavailable');
-    const blob=await res.blob();
+    const reader=res.body.getReader(),chunks=[];
+    let count=0;
+    for(;;){
+     const {done,value}=await reader.read();
+     if(done)break;
+     chunks.push(value);count+=value.byteLength;progress(attempt,count)
+    }
+    const blob=new Blob(chunks,{type:res.headers.get('content-type').split(';')[0]});
     if(variant==='original'){
      if(blob.size!==Number(p.byteSize))throw Error('incomplete');
     }else{
@@ -165,17 +173,28 @@ async function openDestination(big,name,required){
  const data=[];
  return {sink:{write:b=>data.push(b),close:()=>{},abort:()=>{data.length=0}},result:()=>new Blob(data,{type:'application/zip'})}
 }
-function formDownload(ids){
+function formDownload(ids,whole=false){
  if(!ids.length)return;
  const byId=new Map(photos.map(p=>[p.id,p])),files=ids.map(id=>byId.get(id));
- if(files.length===1)return savePhoto(files[0]);
+ if(files.length===1&&!whole)return savePhoto(files[0]);
  const variant=pick('#quality').value,words=zipLabels[lang];
  const original=variant==='original';
- const total=files.reduce((s,p)=>s+Number(p.byteSize),0);
- const big=(original?total:files.length*2000000)>200000000;
+ const total=bytes(files,!original);
+ const big=(total||files.length*2000000)>200000000;
  const name='Jean-Sedov-'+files.length+'.zip';
  const dialog=pick('#archives'),parts=pick('#parts'),note=document.createElement('p'),b=document.createElement('button');
- b.className='action';note.setAttribute('role','status');parts.replaceChildren(note,b);
+ b.className='action';note.setAttribute('role','status');const meter=document.createElement('progress'),stats=document.createElement('p');
+ meter.max=100;parts.replaceChildren(note,meter,stats,b);
+ let completed=0;
+ function show(count,elapsed,transferred){
+  const pct=total?Math.min(99,Math.floor(count*100/total)):0;
+  if(total)meter.value=pct;
+  stats.textContent=(total?pct+'% · ':'')+weight(count,lang)+(total?' / '+weight(total,lang):'');
+  if(transferred>0&&elapsed>2&&count<total){
+   const sec=elapsed*(total-count)/transferred;
+   stats.textContent+=' · ≈ '+new Intl.NumberFormat(lang,{style:'unit',unit:sec>=60?'minute':'second',unitDisplay:'short'}).format(Math.ceil(sec>=60?sec/60:sec))
+  }
+ }
  const controller=new AbortController(),signal=controller.signal;
  let dest,zip,url,finished=false,saving=false;
  function save(){
@@ -193,7 +212,7 @@ function formDownload(ids){
  b.onclick=async()=>{
   if(url)return save();
   if(finished)return dialog.close();
-  b.disabled=true;note.textContent=words[3]+(original?' · '+(total/1e9).toLocaleString(lang,{maximumFractionDigits:2})+' GB':'');b.textContent=words[0]+'…';
+  b.disabled=true;note.textContent=words[3];b.textContent=words[0]+'…';
   let network=false,wake;
   const stayAwake=async()=>{
    if(!navigator.wakeLock||document.hidden||wake&&!wake.released)return;
@@ -204,25 +223,34 @@ function formDownload(ids){
   };
   try{
    if(!dest){
-    dest=await openDestination(big,name,original?total:0);
+    dest=await openDestination(big,name,total);
     if(signal.aborted){await dest.sink.abort();await dest.remove?.();return}
-    zip=new ZipStore(dest.sink)
+    completed=0;zip=new ZipStore(dest.sink)
    }
+   const start=performance.now(),base=completed;
    stayAwake();
    document.addEventListener('visibilitychange',stayAwake);
    for(let i=zip.directory.length;i<files.length;i++){
     const p=files[i];
-    const report=retry=>{b.textContent=(retry?words[2]:words[0])+' · '+(i+1)+' / '+files.length};
+    let last=0;
+    const report=(retry,n=0)=>{
+     const now=performance.now();
+     if(n&&now-last<150)return;
+     last=now;
+     const elapsed=(now-start)/1000;
+     show(completed+n,elapsed,completed+n-base);
+     b.textContent=(retry?words[2]:words[0])+' · '+(i+1)+' / '+files.length};
     network=true;
     const blob=await fetchEntry(p,signal,report,variant);
     network=false;
-    await zip.add(original?p.displayName:p.displayName.replace(/\.[^.]+$/,'.jpg'),blob,signal)
+    await zip.add(original?p.displayName:p.displayName.replace(/\.[^.]+$/,'.jpg'),blob,signal,whole?p.archiveFolder:'');
+    completed+=blob.size
    }
    signal.throwIfAborted();
    await zip.finish();
    if(signal.aborted)return;
    if(!dest.direct)url=URL.createObjectURL(await dest.result());
-   finished=true;zip=null;
+   finished=true;zip=null;meter.value=100;stats.textContent='100% · '+weight(completed,lang);
    note.textContent=words[dest.direct?5:6]+' · '+files.length;
    b.textContent=dest.direct?'OK':words[1];
    if(url&&!appleMobile)save()
@@ -318,6 +346,6 @@ pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=15');
+const {album}=await import('./mobile.js?v=19');
 await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,
  setPhotos:items=>{photos=items},desktop:!phone.matches,ui});

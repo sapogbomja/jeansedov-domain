@@ -18,7 +18,7 @@ function extra(values){
 }
 export class ZipStore{
  constructor(sink){this.sink=sink;this.offset=0;this.directory=[]}
- async add(filename,blob,signal){
+ async add(filename,blob,signal,folder=""){
   let crc=0xffffffff;
   for(let j=0;j<blob.size;j+=4194304){
    signal.throwIfAborted();
@@ -27,7 +27,7 @@ export class ZipStore{
   }
   signal.throwIfAborted();
   crc=(crc^0xffffffff)>>>0;
-  const name=new TextEncoder().encode(String(this.directory.length+1).padStart(3,'0')+'-'+filename.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_'));
+  const name=new TextEncoder().encode((folder&&!/^(\.|\.\.)$|[\\/\x00-\x1f]/.test(folder)?folder+'/':'')+String(this.directory.length+1).padStart(3,'0')+'-'+filename.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_'));
   const size=Math.min(max,blob.size),sizes=size===max?[blob.size,blob.size]:[];
   const local=extra(sizes),central=extra(this.offset>=max?[...sizes,this.offset]:sizes);
   const common=[[6,2048],[12,33],[14,crc,4],[18,size,4],[22,size,4],[26,name.length]];

@@ -1,3 +1,4 @@
+import {bytes,weight} from './sizes.js?v=19';
 import {qr} from './qr.js?v=6';
 
 const labels={
@@ -37,7 +38,16 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
    const {photos}=await api('/api/share/folders/'+encodeURIComponent(f.id));
    photos.sort((a,b)=>a.displayName.localeCompare(b.displayName,lang,{numeric:true}));
    return {...f,photos}
-  }));items=groups.flatMap(g=>g.photos)
+  }));
+  const used=new Set();
+  for(const g of groups){
+   const base=g.title.normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().replace(/^[.]+|[. ]+$/g,'')||'Photos';
+   let name=base,n=1;
+   while(used.has(name.toLowerCase()))name=base+' ('+(++n)+')';
+   used.add(name.toLowerCase());
+   for(const p of g.photos)p.archiveFolder=name
+  }
+  items=groups.flatMap(g=>g.photos)
  }catch{return setStatus(t('error'))}
  if(!items.length)return setStatus(t('empty'));
  setPhotos(items);
@@ -67,6 +77,17 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  <nav>${action('send','share',L[1])}${action('like','heart',L[3])}${action('get','down',L[2])}</nav></dialog>
  <dialog id="sheet">${action('dismiss','x',t('close'),'dismiss')}<section></section><div id="notice" role="status"></div></dialog>`;
  const hero=pick('#hero'),tiles=pick('#tiles'),dock=pick('#dock'),light=pick('#light'),sheet=pick('#sheet'),body=pick('#sheet section'),notice=pick('#notice');
+ const copy={
+  ru:['Доступно до','Файлов','Для печати','Для телефона и соцсетей','Подключитесь к Wi-Fi и проверьте свободное место.'],
+  es:['Disponible hasta el','Archivos','Para imprimir','Para celular y redes','Usa Wi-Fi y comprueba el espacio disponible.'],
+  en:['Available until','Files','For printing','For phones and social media','Use Wi-Fi and check available storage.'],
+  pt:['Disponível até','Arquivos','Para impressão','Para celular e redes sociais','Use Wi-Fi e confira o espaço disponível.']
+ }[lang];
+ if(info.availableUntil){
+  const date=document.createElement('time');date.dateTime=new Date(info.availableUntil).toISOString();
+  date.textContent=copy[0]+' '+new Date(info.availableUntil).toLocaleDateString(lang,{dateStyle:'long',timeZone:'America/Mexico_City'});
+  pick('#hero h1').after(date)
+ }
  pick('#hero h1').textContent=title;
  if(desktop){
   hero.after(dock);
@@ -153,7 +174,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   selection.clear();updateBar();
   tiles.querySelectorAll('.check').forEach(b=>b.setAttribute('aria-pressed',false))
  };
- bar.querySelector('#batch').onclick=()=>sizeMenu(()=>formDownload([...selection]));
+ bar.querySelector('#batch').onclick=()=>sizeMenu(items.filter(p=>selection.has(p.id)),()=>formDownload([...selection]));
  function rowSize(list,i){
   const left=list.length-i;
   if(!desktop)return left===3&&list.slice(i).every(p=>ratio(p)<1)?3:
@@ -369,23 +390,36 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
    if(navigator.share)await navigator.share({url,title});else location.href='mailto:?body='+encodeURIComponent(url)
   }catch(e){if(e.name!=='AbortError')notice.textContent=url}}
  }
- function sizeMenu(run){
-  panel(t('quality'),wide('originalSize',t('original'),true)+wide('socialSize',t('social')));
-  for(const v of ['original','social'])pick('#'+v+'Size').onclick=()=>{
-   quality.value=v;sheet.close();run()
-  }
+ function detail(btn,text){
+  const line=document.createElement('small');line.textContent=text;btn.classList.add('withSize');btn.append(line)
  }
- function single(p){if(p.mimeType)return savePhoto(p);sizeMenu(()=>savePhoto(p))}
- function download(){
-  panel(L[2],(groups.length>1?wide('thisFolder','',true):'')+wide('everything',L[18]+' · '+L[19])+(favorites.size?wide('chosen',L[3]+' · '+favorites.size):'')+(desktop?wide('mark',t('selectAll')):''));
-  const run=list=>sizeMenu(()=>formDownload(list.map(p=>p.id)));
-  if(groups.length>1){
-   const btn=pick('#thisFolder');btn.textContent={ru:'Текущую папку',es:'Carpeta actual',en:'Current folder',pt:'Pasta atual'}[lang]+' · '+current.title;
-   btn.onclick=()=>run(current.photos)
+ function summary(list){return copy[1]+' '+list.length+' · '+weight(bytes(list),lang)}
+ function sizeMenu(list,run){
+  panel(t('quality'),wide('originalSize',t('original'),true)+wide('socialSize',t('social')));
+  for(const v of ['original','social']){
+   const social=v==='social',btn=pick('#'+v+'Size');
+   detail(btn,copy[social?3:2]+' · '+weight(bytes(list,social),lang));
+   btn.disabled=social&&list.some(p=>p.mimeType);
+   btn.onclick=()=>{quality.value=v;sheet.close();run()}
   }
-  pick('#everything').onclick=()=>run(items);
+  const line=document.createElement('p');
+  line.textContent=copy[1]+' '+list.length+(bytes(list)>200000000?' · '+copy[4]:'');
+  body.append(line)
+ }
+ function single(p){if(p.mimeType)return savePhoto(p);sizeMenu([p],()=>savePhoto(p))}
+ function download(){
+  panel(L[2],wide('everything',L[18],true)+groups.map((g,i)=>wide(g===current?'thisFolder':'folder'+i,'')).join('')+(favorites.size?wide('chosen',L[3]):'')+(desktop?wide('mark',t('selectAll')):''));
+  function option(btn,list,whole=false){
+   detail(btn,summary(list));btn.disabled=!list.length;
+   btn.onclick=()=>sizeMenu(list,()=>formDownload(list.map(p=>p.id),whole))
+  }
+  groups.forEach((g,i)=>{
+   const btn=pick(g===current?'#thisFolder':'#folder'+i);
+   btn.textContent=g.title;option(btn,g.photos)
+  });
+  option(pick('#everything'),items,true);
   if(desktop)pick('#mark').onclick=()=>{visible.forEach(p=>selection.add(p.id));draw();updateBar();sheet.close()};
-  if(favorites.size)pick('#chosen').onclick=()=>run(items.filter(p=>favorites.has(p.id)))
+  if(favorites.size)option(pick('#chosen'),items.filter(p=>favorites.has(p.id)))
  }
  function choose(){
   if(only){allPhotos();return}
