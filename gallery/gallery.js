@@ -145,48 +145,65 @@ const zipLabels={
  en:['Preparing','Save ZIP','Resume','Keep this tab open until the download finishes.','Check available storage or choose another folder.','Archive saved','Ready','Download interrupted. Tap Resume.'],
  pt:['Preparando','Salvar ZIP','Continuar','Mantenha a aba aberta até terminar o download.','Verifique o espaço disponível ou escolha outra pasta.','Arquivo salvo','Pronto','Download interrompido. Toque em Continuar.']
 };
-async function privateWriter(file){
+async function privateWriter(file,key){
  if(file.createWritable)return file.createWritable();
- const worker=new Worker('./zip-disk.js?v=18');
+ const worker=new Worker('./zip-disk.js?v=23');
  const send=data=>new Promise((resolve,reject)=>{
-  worker.onmessage=e=>e.data?reject(new DOMException(e.data,e.data)):resolve();
-  worker.onerror=reject;worker.postMessage(data)
+  const timer=setTimeout(()=>finish(new Error('Storage worker timed out')),60000);
+  function finish(error){
+   clearTimeout(timer);
+   worker.onmessage=worker.onerror=worker.onmessageerror=null;
+   if(error)reject(error);else resolve()
+  }
+  worker.onmessage=e=>finish(e.data?new DOMException(e.data,e.data):null);
+  worker.onerror=worker.onmessageerror=()=>finish(new Error('Storage worker unavailable'));
+  try{worker.postMessage(data)}catch(e){finish(e)}
  });
- try{await send({file})}catch(e){worker.terminate();throw e}
+ try{await send({key})}catch(e){worker.terminate();throw e}
  return {write:blob=>send({blob}),abort:async()=>worker.terminate(),close:async()=>{try{await send({close:true})}finally{worker.terminate()}}}
 }
-async function openDestination(big,name,required){
- if(big&&window.showSaveFilePicker){
-  const selected=await window.showSaveFilePicker({suggestedName:name,types:[{description:'ZIP',accept:{'application/zip':['.zip']}}]});
-  return {sink:await selected.createWritable(),direct:true}
- }
- if(big){
-  if(!navigator.storage?.getDirectory)throw new DOMException('storage','NotSupportedError');
-  const root=await navigator.storage.getDirectory();
-  const dir=await root.getDirectoryHandle('jean-zip',{create:true});
-  const key=crypto.randomUUID()+'.zip';
+async function diskDestination(required){
+ const root=await navigator.storage.getDirectory();
+ const dir=await root.getDirectoryHandle('jean-zip',{create:true});
+ const key=crypto.randomUUID()+'.zip';
+ // Cleanup is best effort: some browsers can write files but cannot list them.
+ try{
   for await(const [id,entry] of dir.entries()){
    if(entry.kind==='file'&&/^[a-f0-9-]{36}\.zip$/.test(id)){
     try{if(Date.now()-(await entry.getFile()).lastModified>86400000)await dir.removeEntry(id)}catch{}
    }
   }
-  const space=await navigator.storage.estimate?.().catch(()=>null);
-  if(required&&space?.quota&&space.quota-space.usage<required)throw new DOMException('storage','QuotaExceededError');
-  const file=await dir.getFileHandle(key,{create:true});
-  const remove=()=>dir.removeEntry(key).catch(()=>{});
-  try{return {sink:await privateWriter(file),result:()=>file.getFile(),remove}}
-  catch(e){await remove();throw e}
- }
+ }catch{}
+ const space=await navigator.storage.estimate?.().catch(()=>null);
+ if(required&&space?.quota&&space.quota-space.usage<required)throw new DOMException('storage','QuotaExceededError');
+ const file=await dir.getFileHandle(key,{create:true});
+ const remove=()=>dir.removeEntry(key).catch(()=>{});
+ try{return {sink:await privateWriter(file,key),result:()=>file.getFile(),remove}}
+ catch(e){await remove();throw e}
+}
+function memoryDestination(){
  const data=[];
  return {sink:{write:b=>data.push(b),close:()=>{},abort:()=>{data.length=0}},result:()=>new Blob(data,{type:'application/zip'})}
 }
+function destinations(big,total){
+ if(!big)return ['memory'];
+ const routes=[];
+ if(typeof window.showSaveFilePicker==='function')routes.push('picker');
+ // Send large desktop ZIPs straight to Downloads when no native picker exists.
+ // Keep the disk-backed approach available for browsers without streaming.
+ try{if(total&&navigator.serviceWorker&&window.TransformStream)routes.push('stream')}catch{}
+ try{if(navigator.storage?.getDirectory)routes.push('disk')}catch{}
+ // A bounded last resort for small desktop selections when storage APIs fail.
+ if(!phone.matches&&!appleMobile&&total&&total<=384*1024*1024)routes.push('memory');
+ return routes
+}
 const directLabels={
- ru:['Скачать ZIP напрямую','Для этого ZIP не хватает временного места в браузере. Скачайте архив напрямую. Подтвердите загрузку и оставьте вкладку открытой.','Загрузка остановлена. Проверьте свободное место и попробуйте снова в Safari или Chrome.','ZIP передан браузеру. Проверьте загрузки.','В этом браузере недостаточно места. Откройте галерею в Safari или Chrome на компьютере.'],
- es:['Descargar ZIP directamente','No hay espacio temporal para este ZIP. Descárgalo directamente, confirma y mantén la pestaña abierta.','Se detuvo la descarga. Comprueba el espacio disponible y vuelve a intentarlo en Safari o Chrome.','ZIP enviado al navegador. Revisa las descargas.','No hay espacio temporal. Usa Safari o Chrome en una computadora.'],
- en:['Download ZIP directly','Not enough temporary space for this ZIP. Download directly, confirm the download and keep this tab open.','Download stopped. Check free space and try again in Safari or Chrome.','ZIP sent to the browser. Check your downloads.','Insufficient browser storage. Use Safari or Chrome on a computer.'],
- pt:['Baixar ZIP diretamente','Falta espaço temporário para este ZIP. Baixe diretamente, confirme e mantenha a aba aberta.','Download interrompido. Confira o espaço livre e tente de novo no Safari ou Chrome.','ZIP enviado ao navegador. Confira os downloads.','Falta espaço temporário. Use o Safari ou Chrome no computador.']
+ ru:['Скачать ZIP напрямую','Подтвердите скачивание ZIP и оставьте вкладку открытой.','Загрузка остановлена. Проверьте свободное место и попробуйте снова в Safari или Chrome.','ZIP передан браузеру. Проверьте загрузки.','Браузер не смог сохранить ZIP. Откройте галерею в обычном окне Chrome на компьютере.'],
+ es:['Descargar ZIP directamente','Confirma la descarga del ZIP y mantén la pestaña abierta.','Se detuvo la descarga. Comprueba el espacio disponible y vuelve a intentarlo en Safari o Chrome.','ZIP enviado al navegador. Revisa las descargas.','El navegador no pudo guardar el ZIP. Usa una ventana normal de Chrome en una computadora.'],
+ en:['Download ZIP directly','Confirm the ZIP download and keep this tab open.','Download stopped. Check free space and try again in Safari or Chrome.','ZIP sent to the browser. Check your downloads.','This browser could not save the ZIP. Open the gallery in a regular Chrome window on a computer.'],
+ pt:['Baixar ZIP diretamente','Confirme o download do ZIP e mantenha a aba aberta.','Download interrompido. Confira o espaço livre e tente de novo no Safari ou Chrome.','ZIP enviado ao navegador. Confira os downloads.','O navegador não conseguiu salvar o ZIP. Use uma janela normal do Chrome no computador.']
 };
-function formDownload(ids,whole=false,variant=pick('#quality').value,usingStream=false){
+function formDownload(ids,whole=false,variant=pick('#quality').value,preferred=null){
  if(!ids.length)return;
  const byId=new Map(photos.map(p=>[p.id,p])),files=ids.map(id=>byId.get(id));
  if(files.length===1&&!whole)return savePhoto(files[0]);
@@ -194,6 +211,8 @@ function formDownload(ids,whole=false,variant=pick('#quality').value,usingStream
  const original=variant==='original';
  const total=bytes(files,!original);
  const big=(total||files.length*2000000)>200000000;
+ const routes=destinations(big,total);
+ if(preferred&&routes.includes(preferred))routes.unshift(...routes.splice(routes.indexOf(preferred),1));
  const name='Jean-Sedov-'+files.length+'.zip';
  const entries=files.map(p=>({
   filename:original?p.displayName:p.displayName.replace(/\.[^.]+$/,'.jpg'),
@@ -215,23 +234,46 @@ function formDownload(ids,whole=false,variant=pick('#quality').value,usingStream
  }
  const controller=new AbortController(),signal=controller.signal;
  let dest,zip,url,finished=false,saving=false;
+ async function openDestination(){
+  // A failed setup cannot have consumed any photos. Try the next method
+  // automatically, regardless of the browser-specific exception name.
+  while(routes.length){
+   signal.throwIfAborted();
+   const mode=routes.shift();
+   try{
+    if(mode==='picker'){
+     let handle;
+     try{handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'ZIP',accept:{'application/zip':['.zip']}}]})}
+     catch(e){if(e.name==='AbortError')return null;throw e}
+     return {sink:await handle.createWritable(),direct:true}
+    }
+    if(mode==='stream')return await streamDestination(zipLength(entries),signal,streamStopped);
+    if(mode==='disk')return await diskDestination(total);
+    return memoryDestination()
+   }catch(e){
+    if(signal.aborted||!routes.length)throw e
+   }
+  }
+  throw new Error('No available download destination')
+ }
  const lighter=document.createElement('button');
  lighter.className='action';lighter.hidden=true;parts.append(lighter);
  const socialSize=bytes(files,true);
- function restart(quality,stream){
-  dialog.addEventListener('close',()=>formDownload(ids,whole,quality,stream),{once:true});
+ function restart(quality,next){
+  dialog.addEventListener('close',()=>formDownload(ids,whole,quality,next),{once:true});
   dialog.close()
  }
  function alternative(message){
   meter.hidden=true;stats.textContent='';
-  const streamOK=!!(navigator.serviceWorker&&total&&window.TransformStream);
-  note.textContent=streamOK?message:direct[4];
+  const next=routes[0]||destinations(big,total)[0];
+  note.textContent=next?message:direct[4];
   b.disabled=false;
-  b.textContent=streamOK?direct[0]+' · '+weight(total,lang):t('close');
-  b.onclick=streamOK?()=>restart(variant,true):()=>dialog.close();
+  const retry={ru:'Скачать ZIP заново',es:'Volver a descargar el ZIP',en:'Restart ZIP download',pt:'Baixar ZIP novamente'}[lang];
+  b.textContent=next?(next==='stream'?direct[0]:retry)+(total?' · '+weight(total,lang):''):t('close');
+  b.onclick=next?()=>restart(variant,next):()=>dialog.close();
   if(original&&socialSize&&socialSize<total&&!files.some(p=>p.mimeType)){
    lighter.textContent=t('social')+' · '+weight(socialSize,lang);
-   lighter.hidden=false;lighter.onclick=()=>restart('social',false)
+   lighter.hidden=false;lighter.onclick=()=>restart('social',null)
   }
  }
  function streamStopped(){
@@ -247,9 +289,9 @@ function formDownload(ids,whole=false,variant=pick('#quality').value,usingStream
   const oldURL=url,oldDest=dest;
   const free=()=>{if(oldURL)URL.revokeObjectURL(oldURL);oldDest?.remove?.()};
   if(saving)setTimeout(free,60000);else free();
-  zip=null;dest=null;dialog.onclose=null;b.onclick=null
+  zip=null;dest=null;b.onclick=null;lighter.onclick=null
  }
- dialog.onclose=cleanup;
+ dialog.addEventListener('close',cleanup,{once:true});
  b.onclick=async()=>{
   if(url)return save();
   if(finished)return dialog.close();
@@ -264,10 +306,13 @@ function formDownload(ids,whole=false,variant=pick('#quality').value,usingStream
   };
   try{
    if(!dest){
-    dest=usingStream?await streamDestination(zipLength(entries),signal,streamStopped):await openDestination(big,name,total);
-    if(signal.aborted){await dest.sink.abort();await dest.remove?.();return}
+    meter.value=0;stats.textContent=total?weight(total,lang):'';
+    dest=await openDestination();
+    if(!dest){if(!signal.aborted)dialog.close();return}
+    if(signal.aborted){try{await dest.sink.abort()}finally{await dest.remove?.()}return}
     completed=0;zip=new ZipStore(dest.sink)
    }
+   if(dest.streaming)note.textContent=direct[1];
    const start=performance.now(),base=completed;
    stayAwake();
    document.addEventListener('visibilitychange',stayAwake);
@@ -299,15 +344,13 @@ function formDownload(ids,whole=false,variant=pick('#quality').value,usingStream
    if(url&&!appleMobile)save()
   }catch(e){
    if(signal.aborted)return;
-   if(e.name==='AbortError'&&!dest){dialog.close();return}
    if(!network){
     try{await dest?.sink.abort()}catch{}
-    await dest?.remove?.();dest=null;zip=null
+    await dest?.remove?.();dest=null;zip=null;
+    return alternative(direct[2])
    }
-   if(!network&&usingStream)return alternative(direct[2]);
-   if(!network&&big&&['QuotaExceededError','NotSupportedError','SecurityError','InvalidStateError','NotAllowedError'].includes(e.name))return alternative(direct[1]);
-   note.textContent=words[network?7:4];
-   b.textContent=words[2]+' · '+(zip?.directory.length||0)+' / '+files.length
+   note.textContent=words[7];
+   b.textContent=words[2]+' · '+zip.directory.length+' / '+files.length
   }finally{
    b.disabled=false;
    document.removeEventListener('visibilitychange',stayAwake);
