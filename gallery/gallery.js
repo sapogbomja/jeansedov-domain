@@ -1,6 +1,7 @@
 import {parseEntry,showEntry} from './entry.js?v=21';
 import {bytes,weight} from './sizes.js?v=19';
-import {ZipStore} from './zip-store.js?v=19';
+import {ZipStore,zipLength} from './zip-store.js?v=22';
+import {streamDestination} from './stream-save.js?v=22';
 const strings={
  es:{quality:'Elige el tamaño',original:'Tamaño original',social:'Para redes sociales',eyebrow:'Tu galería privada',title:'Su historia',intro:'Revivan cada momento, elijan sus fotos favoritas y descárguenlas.',selectAll:'Seleccionar todas',clear:'Quitar selección',downloadSelected:'Descargar selección',downloadAll:'Descargar carpeta',select:'Elegir',selected:'Elegida ✓',loading:'Cargando fotografías…',invalid:'Esta galería no está disponible. Comprueba el enlace o contacta con tu fotógrafo.',empty:'Esta carpeta todavía no tiene fotografías.',noFolders:'Esta galería todavía no tiene carpetas disponibles.',error:'No se pudieron cargar las fotografías. Inténtalo de nuevo.',count:n=>`${n} seleccionadas`,close:'Cerrar',open:'Abrir fotografía',name:'Foto'},
  en:{quality:'Choose size',original:'Original size',social:'For social media',eyebrow:'Your private gallery',title:'Your story',intro:'Relive each moment, choose your favorites and download your photographs.',selectAll:'Select all',clear:'Clear selection',downloadSelected:'Download selected',downloadAll:'Download folder',select:'Select',selected:'Selected ✓',loading:'Loading photographs…',invalid:'This gallery is unavailable. Check your link or contact your photographer.',empty:'There are no photographs in this folder yet.',noFolders:'This gallery has no available folders yet.',error:'Photos could not be loaded. Please try again.',count:n=>`${n} selected`,close:'Close',open:'Open photograph',name:'Photo'},
@@ -160,6 +161,7 @@ async function openDestination(big,name,required){
   return {sink:await selected.createWritable(),direct:true}
  }
  if(big){
+  if(!navigator.storage?.getDirectory)throw new DOMException('storage','NotSupportedError');
   const root=await navigator.storage.getDirectory();
   const dir=await root.getDirectoryHandle('jean-zip',{create:true});
   const key=crypto.randomUUID()+'.zip';
@@ -178,15 +180,26 @@ async function openDestination(big,name,required){
  const data=[];
  return {sink:{write:b=>data.push(b),close:()=>{},abort:()=>{data.length=0}},result:()=>new Blob(data,{type:'application/zip'})}
 }
-function formDownload(ids,whole=false){
+const directLabels={
+ ru:['Скачать ZIP напрямую','Для этого ZIP не хватает временного места в браузере. Скачайте архив напрямую. Подтвердите загрузку и оставьте вкладку открытой.','Загрузка остановлена. Проверьте свободное место и попробуйте снова в Safari или Chrome.','ZIP передан браузеру. Проверьте загрузки.','В этом браузере недостаточно места. Откройте галерею в Safari или Chrome на компьютере.'],
+ es:['Descargar ZIP directamente','No hay espacio temporal para este ZIP. Descárgalo directamente, confirma y mantén la pestaña abierta.','Se detuvo la descarga. Comprueba el espacio disponible y vuelve a intentarlo en Safari o Chrome.','ZIP enviado al navegador. Revisa las descargas.','No hay espacio temporal. Usa Safari o Chrome en una computadora.'],
+ en:['Download ZIP directly','Not enough temporary space for this ZIP. Download directly, confirm the download and keep this tab open.','Download stopped. Check free space and try again in Safari or Chrome.','ZIP sent to the browser. Check your downloads.','Insufficient browser storage. Use Safari or Chrome on a computer.'],
+ pt:['Baixar ZIP diretamente','Falta espaço temporário para este ZIP. Baixe diretamente, confirme e mantenha a aba aberta.','Download interrompido. Confira o espaço livre e tente de novo no Safari ou Chrome.','ZIP enviado ao navegador. Confira os downloads.','Falta espaço temporário. Use o Safari ou Chrome no computador.']
+};
+function formDownload(ids,whole=false,variant=pick('#quality').value,usingStream=false){
  if(!ids.length)return;
  const byId=new Map(photos.map(p=>[p.id,p])),files=ids.map(id=>byId.get(id));
  if(files.length===1&&!whole)return savePhoto(files[0]);
- const variant=pick('#quality').value,words=zipLabels[lang];
+ const words=zipLabels[lang],direct=directLabels[lang];
  const original=variant==='original';
  const total=bytes(files,!original);
  const big=(total||files.length*2000000)>200000000;
  const name='Jean-Sedov-'+files.length+'.zip';
+ const entries=files.map(p=>({
+  filename:original?p.displayName:p.displayName.replace(/\.[^.]+$/,'.jpg'),
+  folder:whole?p.archiveFolder:'',
+  size:Number(original?p.byteSize:p.socialByteSize)
+ }));
  const dialog=pick('#archives'),parts=pick('#parts'),note=document.createElement('p'),b=document.createElement('button');
  b.className='action';note.setAttribute('role','status');const meter=document.createElement('progress'),stats=document.createElement('p');
  meter.max=100;parts.replaceChildren(note,meter,stats,b);
@@ -202,6 +215,29 @@ function formDownload(ids,whole=false){
  }
  const controller=new AbortController(),signal=controller.signal;
  let dest,zip,url,finished=false,saving=false;
+ const lighter=document.createElement('button');
+ lighter.className='action';lighter.hidden=true;parts.append(lighter);
+ const socialSize=bytes(files,true);
+ function restart(quality,stream){
+  dialog.addEventListener('close',()=>formDownload(ids,whole,quality,stream),{once:true});
+  dialog.close()
+ }
+ function alternative(message){
+  meter.hidden=true;stats.textContent='';
+  const streamOK=!!(navigator.serviceWorker&&total&&window.TransformStream);
+  note.textContent=streamOK?message:direct[4];
+  b.disabled=false;
+  b.textContent=streamOK?direct[0]+' · '+weight(total,lang):t('close');
+  b.onclick=streamOK?()=>restart(variant,true):()=>dialog.close();
+  if(original&&socialSize&&socialSize<total&&!files.some(p=>p.mimeType)){
+   lighter.textContent=t('social')+' · '+weight(socialSize,lang);
+   lighter.hidden=false;lighter.onclick=()=>restart('social',false)
+  }
+ }
+ function streamStopped(){
+  if(signal.aborted||finished)return;
+  controller.abort();alternative(direct[2])
+ }
  function save(){
   const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();saving=true
  }
@@ -228,7 +264,7 @@ function formDownload(ids,whole=false){
   };
   try{
    if(!dest){
-    dest=await openDestination(big,name,total);
+    dest=usingStream?await streamDestination(zipLength(entries),signal,streamStopped):await openDestination(big,name,total);
     if(signal.aborted){await dest.sink.abort();await dest.remove?.();return}
     completed=0;zip=new ZipStore(dest.sink)
    }
@@ -248,7 +284,9 @@ function formDownload(ids,whole=false){
     network=true;
     const blob=await fetchEntry(p,signal,report,variant);
     network=false;
-    await zip.add(original?p.displayName:p.displayName.replace(/\.[^.]+$/,'.jpg'),blob,signal,whole?p.archiveFolder:'');
+    const entry=entries[i];
+    if(entry.size&&blob.size!==entry.size){network=true;throw Error('Unexpected size')}
+    await zip.add(entry.filename,blob,signal,entry.folder);
     completed+=blob.size
    }
    signal.throwIfAborted();
@@ -256,7 +294,7 @@ function formDownload(ids,whole=false){
    if(signal.aborted)return;
    if(!dest.direct)url=URL.createObjectURL(await dest.result());
    finished=true;zip=null;meter.value=100;stats.textContent='100% · '+weight(completed,lang);
-   note.textContent=words[dest.direct?5:6]+' · '+files.length;
+   note.textContent=(dest.streaming?direct[3]:words[dest.direct?5:6])+' · '+files.length;
    b.textContent=dest.direct?'OK':words[1];
    if(url&&!appleMobile)save()
   }catch(e){
@@ -266,12 +304,9 @@ function formDownload(ids,whole=false){
     try{await dest?.sink.abort()}catch{}
     await dest?.remove?.();dest=null;zip=null
    }
-   note.textContent=e.name==='QuotaExceededError'?{
-    ru:'Недостаточно временного места в браузере. Откройте ссылку в обычном окне Chrome на компьютере и выберите диск со свободным местом.',
-    es:'No hay suficiente espacio temporal. Abre el enlace en una ventana normal de Chrome en una computadora y elige un disco con espacio libre.',
-    en:'Insufficient temporary storage. Open the link in a regular Chrome window on a computer and select a drive with free space.',
-    pt:'Espaço temporário insuficiente. Abra o link em uma janela normal do Chrome no computador e escolha um disco com espaço livre.'
-   }[lang]:words[network?7:4];
+   if(!network&&usingStream)return alternative(direct[2]);
+   if(!network&&big&&['QuotaExceededError','NotSupportedError','SecurityError','InvalidStateError','NotAllowedError'].includes(e.name))return alternative(direct[1]);
+   note.textContent=words[network?7:4];
    b.textContent=words[2]+' · '+(zip?.directory.length||0)+' / '+files.length
   }finally{
    b.disabled=false;
