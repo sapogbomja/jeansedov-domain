@@ -144,7 +144,13 @@ function watch(img,id){img.dataset.id=id;imageObserver.observe(img)}
 function clearGrid(root){for(const img of root.querySelectorAll('img')){imageObserver.unobserve(img);forget(img)}}
 function pump(){
  while(active<5&&pending.size){
-  const img=pending.values().next().value;pending.delete(img);
+  let img;
+  for(const next of pending){
+   img??=next;
+   const r=next.getBoundingClientRect();
+   if(r.bottom>0&&r.top<innerHeight){img=next;break}
+  }
+  pending.delete(img);
   if(!img.isConnected){forget(img);continue}
   const state=tracked.get(img);active++;
   async function load(){
@@ -154,7 +160,7 @@ function pump(){
   }
   load().catch(()=>{
    if(tracked.get(img)!==state)return;
-   release(img.src);img.removeAttribute('src');
+   recent.delete(img.dataset.id);release(img.src);img.removeAttribute('src');
    const retry=()=>{
     if(tracked.get(img)!==state||!img.isConnected)return;
     if(document.hidden){state.timer=setTimeout(retry,5000);return}
@@ -178,13 +184,13 @@ async function preview(id){
   if(result.blob instanceof Blob)return URL.createObjectURL(result.blob);
   const u=new URL(result.url);
   if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');
-  recent.delete(id);return u.href
+  return u.href
  }catch(e){recent.delete(id);throw e}
 }
 pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=14');
+const {album}=await import('./mobile.js?v=15');
 await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,
  setPhotos:items=>{photos=items},desktop:!phone.matches,ui});

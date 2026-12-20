@@ -249,6 +249,26 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   stage.classList.remove('magnified');large.classList.remove('trimmed');
   if(desktop)pick('#zoom').setAttribute('aria-pressed',false)
  }
+ const neighbors=new Map();
+ function discardOutside(keep){
+  for(const [p,entry] of neighbors)if(!keep.has(p)){
+   neighbors.delete(p);entry.ready.then(img=>{if(img)release(img.src)})
+  }
+ }
+ function warm(p){
+  const thumb=nodes.get(p)?.parentNode.querySelector('img');
+  if(thumb?.naturalWidth||neighbors.has(p))return;
+  const entry={};
+  entry.ready=(async()=>{
+   const img=new Image();img.decoding='async';img.fetchPriority='low';
+   try{
+    const url=await preview(p.id);
+    if(neighbors.get(p)!==entry){release(url);return null}img.src=url;
+    await img.decode();return img
+   }catch{release(img.src);if(neighbors.get(p)===entry)neighbors.delete(p);return null}
+  })();
+  neighbors.set(p,entry)
+ }
  async function view(p){
   const seq=++revision;active=items.indexOf(p);resetView();
   pick('#light header span').textContent=(visible.indexOf(p)+1)+' / '+visible.length;
@@ -257,12 +277,33 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   const thumb=nodes.get(p)?.parentNode.querySelector('img');
   large.removeAttribute('src');large.alt=p.displayName;
   if(!light.open)light.showModal();
-  if(thumb?.naturalWidth){large.src=thumb.src;return}
-  try{const src=await preview(p.id);if(seq===revision){owned=src;large.src=src}else release(src)}catch{large.alt=t('error')}
+  const i=visible.indexOf(p),near=new Set();
+  if(!navigator.connection?.saveData)for(const d of [1,-1,2]){
+   const item=visible[(i+d+visible.length)%visible.length];
+   if(item&&item!==p)near.add(item)
+  }
+  const cached=neighbors.get(p);
+  if(cached)neighbors.delete(p);
+  discardOutside(near);
+  try{
+   if(cached){
+    const img=await cached.ready;
+    if(seq!==revision){if(img)release(img.src);return}
+    if(img)owned=img.src
+   }
+   if(!owned&&!thumb?.naturalWidth){
+    const url=await preview(p.id);
+    if(seq!==revision){release(url);return}
+    owned=url
+   }
+   large.src=owned||thumb.src;
+   await large.decode();
+   if(seq===revision&&light.open)near.forEach(warm)
+  }catch{if(seq===revision)large.alt=t('error')}
  }
  const step=d=>view(visible[(visible.indexOf(items[active])+d+visible.length)%visible.length]);
  pick('#leave').onclick=()=>light.close();
- light.onclose=()=>{revision++;resetView();if(fullscreen&&document.fullscreenElement)document.exitFullscreen();large.removeAttribute('src');if(only)draw()};
+ light.onclose=()=>{revision++;discardOutside(new Set());resetView();if(fullscreen&&document.fullscreenElement)document.exitFullscreen();large.removeAttribute('src');if(only)draw()};
  pick('#like').onclick=()=>toggle(items[active]);
  pick('#get').onclick=()=>single(items[active]);
  pick('#send').onclick=()=>share(base+'&p='+items[active].id.slice(0,16));
