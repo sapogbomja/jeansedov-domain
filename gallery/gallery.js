@@ -1,3 +1,4 @@
+import {ZipStore} from './zip-store.js?v=18';
 const strings={
  es:{quality:'Elige el tamaño',original:'Tamaño original',social:'Para redes sociales',eyebrow:'Tu galería privada',title:'Su historia',intro:'Revivan cada momento, elijan sus fotos favoritas y descárguenlas.',selectAll:'Seleccionar todas',clear:'Quitar selección',downloadSelected:'Descargar selección',downloadAll:'Descargar carpeta',select:'Elegir',selected:'Elegida ✓',loading:'Cargando fotografías…',invalid:'Esta galería no está disponible. Comprueba el enlace o contacta con tu fotógrafo.',empty:'Esta carpeta todavía no tiene fotografías.',noFolders:'Esta galería todavía no tiene carpetas disponibles.',error:'No se pudieron cargar las fotografías. Inténtalo de nuevo.',count:n=>`${n} seleccionadas`,close:'Cerrar',open:'Abrir fotografía',name:'Foto'},
  en:{quality:'Choose size',original:'Original size',social:'For social media',eyebrow:'Your private gallery',title:'Your story',intro:'Relive each moment, choose your favorites and download your photographs.',selectAll:'Select all',clear:'Clear selection',downloadSelected:'Download selected',downloadAll:'Download folder',select:'Select',selected:'Selected ✓',loading:'Loading photographs…',invalid:'This gallery is unavailable. Check your link or contact your photographer.',empty:'There are no photographs in this folder yet.',noFolders:'This gallery has no available folders yet.',error:'Photos could not be loaded. Please try again.',count:n=>`${n} selected`,close:'Close',open:'Open photograph',name:'Photo'},
@@ -18,7 +19,7 @@ const service=branded?'https://jean-gallery-security-test.sapogbomja.chatgpt.sit
 const preferred=navigator.language.slice(0,2).toLowerCase();
 let lang=allowed.includes(localStorage.getItem('gallery-language'))?localStorage.getItem('gallery-language'):allowed.includes(preferred)?preferred:'es';
 window.addEventListener('hashchange',()=>location.reload());
-const partsTitle={ru:'Скачать по частям',es:'Descargar por partes',en:'Download in parts',pt:'Baixar em partes'};
+const partsTitle={ru:'Скачать ZIP',es:'Descargar ZIP',en:'Download ZIP',pt:'Baixar ZIP'};
 let photos=[];
 const t=key=>strings[lang][key];
 function ui(){document.documentElement.lang=lang;pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));
@@ -96,23 +97,10 @@ async function savePhoto(photo){
   exportPhoto.hidden=false;
  }catch{if(!signal.aborted)hint.textContent=t('error')}
 }
-const crcTable=Uint32Array.from({length:256},(_,n)=>{
- for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
- return n
-});
-function record(size,fields){
- const bytes=new Uint8Array(size),v=new DataView(bytes.buffer);
- for(const [at,x,len] of fields)if(len===4)v.setUint32(at,x,true);else v.setUint16(at,x,true);
- return bytes
-}
-// Standard ZIP, stored data, known sizes and CRC before writing any header.
-async function pack(files,signal,progress,variant,done){
- const entries=[],directory=[];let offset=0;
- for(const [i,p] of files.entries()){
-  let blob=done[i];
-  if(!blob)for(let attempt=0;attempt<3;attempt++){
+async function fetchEntry(p,signal,progress,variant){
+  for(let attempt=0;attempt<3;attempt++){
    signal.throwIfAborted();
-   progress(i+1,attempt);
+   progress(attempt);
    const task=new AbortController(),abort=()=>task.abort();
    signal.addEventListener('abort',abort,{once:true});
    const timer=setTimeout(abort,120000);
@@ -122,83 +110,143 @@ async function pack(files,signal,progress,variant,done){
     if(res.ok&&res.headers.get('content-type')?.startsWith('application/json'))
      res=await fetch(service+'/gallery/archive',{method:'POST',signal:task.signal,credentials:'omit',referrerPolicy:'strict-origin',redirect:'error',
      body:new URLSearchParams({share:token,photoIds:JSON.stringify([p.id]),variant})});
-    if(!res.ok||!res.headers.get('content-type')?.startsWith('image/'))throw Error('unavailable');
-    blob=await res.blob();
+    if(!res.ok||!/^(image|video)\//.test(res.headers.get('content-type')||''))throw Error('unavailable');
+    const blob=await res.blob();
     if(variant==='original'){
      if(blob.size!==Number(p.byteSize))throw Error('incomplete');
     }else{
      const tail=new Uint8Array(await blob.slice(-2).arrayBuffer());
      if(blob.type!=='image/jpeg'||tail[0]!==255||tail[1]!==217)throw Error('incomplete');
     }
-    done[i]=blob;
-    break
+    return blob
    }catch(e){
     if(signal.aborted||attempt===2)throw e;
     await new Promise(r=>setTimeout(r,1500*(attempt+1)))
    }finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
   }
-  let crc=0xffffffff;
-  for(let j=0;j<blob.size;j+=4194304){
-   signal.throwIfAborted();
-   const data=new Uint8Array(await blob.slice(j,j+4194304).arrayBuffer());
-   for(let k=0;k<data.length;k++)crc=crcTable[(crc^data[k])&255]^(crc>>>8)
-  }
-  crc=(crc^0xffffffff)>>>0;
-  const name=new TextEncoder().encode(String(i+1).padStart(3,'0')+'-'+(variant==='social'?p.displayName.replace(/\.[^.]+$/,'.jpg'):p.displayName).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_'));
-  const fields=[[4,20],[6,2048],[12,33],[14,crc,4],[18,blob.size,4],[22,blob.size,4],[26,name.length]];
-  entries.push(record(30,[[0,0x04034b50,4],...fields]),name,blob);
-  directory.push(record(46,[[0,0x02014b50,4],[4,20],...fields.map(([a,b,c])=>[a+2,b,c]),[42,offset,4]]),name);
-  offset+=30+name.length+blob.size
+}
+const zipLabels={
+ ru:['Подготовка','Сохранить ZIP','Продолжить','Оставьте вкладку открытой до завершения загрузки.','Проверьте свободное место или выберите другую папку для сохранения.','Архив сохранён','Готово','Загрузка прервалась. Нажмите «Продолжить».'],
+ es:['Preparando','Guardar ZIP','Continuar','Mantén la pestaña abierta hasta que termine la descarga.','Comprueba el espacio disponible o elige otra carpeta.','Archivo guardado','Listo','Se interrumpió la descarga. Pulsa Continuar.'],
+ en:['Preparing','Save ZIP','Resume','Keep this tab open until the download finishes.','Check available storage or choose another folder.','Archive saved','Ready','Download interrupted. Tap Resume.'],
+ pt:['Preparando','Salvar ZIP','Continuar','Mantenha a aba aberta até terminar o download.','Verifique o espaço disponível ou escolha outra pasta.','Arquivo salvo','Pronto','Download interrompido. Toque em Continuar.']
+};
+async function privateWriter(file){
+ if(file.createWritable)return file.createWritable();
+ const worker=new Worker('./zip-disk.js?v=18');
+ const send=data=>new Promise((resolve,reject)=>{
+  worker.onmessage=e=>e.data?reject(new DOMException(e.data,e.data)):resolve();
+  worker.onerror=reject;worker.postMessage(data)
+ });
+ try{await send({file})}catch(e){worker.terminate();throw e}
+ return {write:blob=>send({blob}),abort:async()=>worker.terminate(),close:async()=>{try{await send({close:true})}finally{worker.terminate()}}}
+}
+async function openDestination(big,name,required){
+ if(big&&window.showSaveFilePicker){
+  const selected=await window.showSaveFilePicker({suggestedName:name,types:[{description:'ZIP',accept:{'application/zip':['.zip']}}]});
+  return {sink:await selected.createWritable(),direct:true}
  }
- const end=record(22,[[0,0x06054b50,4],[8,files.length],[10,files.length],[12,directory.reduce((n,x)=>n+x.length,0),4],[16,offset,4]]);
- return new Blob([...entries,...directory,end],{type:'application/zip'})
+ if(big){
+  const root=await navigator.storage.getDirectory();
+  const dir=await root.getDirectoryHandle('jean-zip',{create:true});
+  const key=crypto.randomUUID()+'.zip';
+  for await(const [id,entry] of dir.entries()){
+   if(entry.kind==='file'&&/^[a-f0-9-]{36}\.zip$/.test(id)){
+    try{if(Date.now()-(await entry.getFile()).lastModified>86400000)await dir.removeEntry(id)}catch{}
+   }
+  }
+  const space=await navigator.storage.estimate?.().catch(()=>null);
+  if(required&&space?.quota&&space.quota-space.usage<required)throw new DOMException('storage','QuotaExceededError');
+  const file=await dir.getFileHandle(key,{create:true});
+  const remove=()=>dir.removeEntry(key).catch(()=>{});
+  try{return {sink:await privateWriter(file),result:()=>file.getFile(),remove}}
+  catch(e){await remove();throw e}
+ }
+ const data=[];
+ return {sink:{write:b=>data.push(b),close:()=>{},abort:()=>{data.length=0}},result:()=>new Blob(data,{type:'application/zip'})}
 }
 function formDownload(ids){
  if(!ids.length)return;
  const byId=new Map(photos.map(p=>[p.id,p])),files=ids.map(id=>byId.get(id));
  if(files.length===1)return savePhoto(files[0]);
- const variant=pick('#quality').value,original=variant==='original';
- const limit=appleMobile?280e6:500e6;
- const groups=[];let size=0;
- for(const p of files){
-  const n=original?Number(p.byteSize):0;
-  if(!groups.length||groups.at(-1).length>=40||size+n>limit){groups.push([]);size=0}
-  groups.at(-1).push(p);size+=n
+ const variant=pick('#quality').value,words=zipLabels[lang];
+ const original=variant==='original';
+ const total=files.reduce((s,p)=>s+Number(p.byteSize),0);
+ const big=(original?total:files.length*2000000)>200000000;
+ const name='Jean-Sedov-'+files.length+'.zip';
+ const dialog=pick('#archives'),parts=pick('#parts'),note=document.createElement('p'),b=document.createElement('button');
+ b.className='action';note.setAttribute('role','status');parts.replaceChildren(note,b);
+ const controller=new AbortController(),signal=controller.signal;
+ let dest,zip,url,finished=false,saving=false;
+ function save(){
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();saving=true
  }
- if(groups.length===1&&files.some(p=>p.mimeType))return submitDownload(ids,variant);
- const dialog=pick('#archives'),parts=pick('#parts');
- const words={ru:['Подготовка','Сохранить ZIP','Повторить','Оставьте страницу открытой. Скачивайте части по очереди.'],es:['Preparando','Guardar ZIP','Reintentar','Mantén la página abierta y descarga las partes una por una.'],en:['Preparing','Save ZIP','Retry','Keep this page open and download one part at a time.'],pt:['Preparando','Salvar ZIP','Tentar novamente','Mantenha a página aberta e baixe uma parte por vez.']}[lang];
- parts.replaceChildren();let start=1,controller,url,last;
- const reset=()=>{if(url)URL.revokeObjectURL(url);url=null;if(last)last.textContent=(last.dataset.saved?'✓ ':'')+last.dataset.label};
- dialog.onclose=()=>{controller?.abort();done=[];reset()};
- parts.append(words[3]);let done=[];
- for(const [index,chunk] of groups.entries()){
-  const b=document.createElement('button'),num=String(index+1).padStart(2,'0');
-  b.className='action';
-  const label=(chunk.length===1?t('saveImage')+' · '+start:'↓ ZIP '+num+' · '+start+' – '+(start+chunk.length-1))+(original?' · '+Math.ceil(chunk.reduce((s,p)=>s+Number(p.byteSize),0)/1e6)+' MB':'');
-  start+=chunk.length;b.dataset.label=b.textContent=label;
-  b.onclick=async()=>{
-   if(chunk.length===1){dialog.close();return savePhoto(chunk[0])}
-   if(chunk.some(p=>p.mimeType))return submitDownload(chunk.map(p=>p.id),variant);
-   if(last===b&&url){
-    const a=document.createElement('a');a.href=url;a.download='Jean-Sedov-'+num+'.zip';document.body.append(a);a.click();a.remove();b.dataset.saved='1';b.textContent='✓ '+label;return
-   }
-   if(last!==b)done=[];
-   reset();last=b;controller=new AbortController();
-   const {signal}=controller,buttons=[...parts.querySelectorAll('button')];
-   buttons.forEach(btn=>btn.disabled=true);
+ async function cleanup(){
+  controller.abort();
+  if(!finished)try{await dest?.sink.abort()}catch{}
+  const oldURL=url,oldDest=dest;
+  const free=()=>{if(oldURL)URL.revokeObjectURL(oldURL);oldDest?.remove?.()};
+  if(saving)setTimeout(free,60000);else free();
+  zip=null;dest=null;dialog.onclose=null;b.onclick=null
+ }
+ dialog.onclose=cleanup;
+ b.onclick=async()=>{
+  if(url)return save();
+  if(finished)return dialog.close();
+  b.disabled=true;note.textContent=words[3]+(original?' · '+(total/1e9).toLocaleString(lang,{maximumFractionDigits:2})+' GB':'');b.textContent=words[0]+'…';
+  let network=false,wake;
+  const stayAwake=async()=>{
+   if(!navigator.wakeLock||document.hidden||wake&&!wake.released)return;
    try{
-    const zip=await pack(chunk,signal,(i,retry)=>{b.textContent=(retry?words[2]:words[0])+' · '+i+' / '+chunk.length},variant,done);
-    if(signal.aborted)return;
-    done=[];url=URL.createObjectURL(zip);b.textContent=words[1]+' '+num+' · '+Math.ceil(zip.size/1e6)+' MB';
-    if(!appleMobile){b.disabled=false;b.click()}
-   }catch{if(!signal.aborted)b.textContent=words[2]+' · '+done.length+' / '+chunk.length+' · ZIP '+num}
-   finally{buttons.forEach(btn=>btn.disabled=false)}
+    wake=await navigator.wakeLock.request('screen');
+    if(signal.aborted||!b.disabled)await wake.release()
+   }catch{}
   };
-  parts.append(b)
- }
- dialog.showModal();dialog.scrollTop=0;
- if(groups.length===1)parts.querySelector('button').click()
+  try{
+   if(!dest){
+    dest=await openDestination(big,name,original?total:0);
+    if(signal.aborted){await dest.sink.abort();await dest.remove?.();return}
+    zip=new ZipStore(dest.sink)
+   }
+   stayAwake();
+   document.addEventListener('visibilitychange',stayAwake);
+   for(let i=zip.directory.length;i<files.length;i++){
+    const p=files[i];
+    const report=retry=>{b.textContent=(retry?words[2]:words[0])+' · '+(i+1)+' / '+files.length};
+    network=true;
+    const blob=await fetchEntry(p,signal,report,variant);
+    network=false;
+    await zip.add(original?p.displayName:p.displayName.replace(/\.[^.]+$/,'.jpg'),blob,signal)
+   }
+   signal.throwIfAborted();
+   await zip.finish();
+   if(signal.aborted)return;
+   if(!dest.direct)url=URL.createObjectURL(await dest.result());
+   finished=true;zip=null;
+   note.textContent=words[dest.direct?5:6]+' · '+files.length;
+   b.textContent=dest.direct?'OK':words[1];
+   if(url&&!appleMobile)save()
+  }catch(e){
+   if(signal.aborted)return;
+   if(e.name==='AbortError'&&!dest){dialog.close();return}
+   if(!network){
+    try{await dest?.sink.abort()}catch{}
+    await dest?.remove?.();dest=null;zip=null
+   }
+   note.textContent=e.name==='QuotaExceededError'?{
+    ru:'Недостаточно временного места в браузере. Откройте ссылку в обычном окне Chrome на компьютере и выберите диск со свободным местом.',
+    es:'No hay suficiente espacio temporal. Abre el enlace en una ventana normal de Chrome en una computadora y elige un disco con espacio libre.',
+    en:'Insufficient temporary storage. Open the link in a regular Chrome window on a computer and select a drive with free space.',
+    pt:'Espaço temporário insuficiente. Abra o link em uma janela normal do Chrome no computador e escolha um disco com espaço livre.'
+   }[lang]:words[network?7:4];
+   b.textContent=words[2]+' · '+(zip?.directory.length||0)+' / '+files.length
+  }finally{
+   b.disabled=false;
+   document.removeEventListener('visibilitychange',stayAwake);
+   wake?.release().catch(()=>{})
+  }
+ };
+ dialog.showModal();dialog.scrollTop=0;b.click()
 }
 function submitDownload(ids,variant){
  const f=document.createElement('form');f.method='POST';f.action=service+'/gallery/archive';f.style.display='none';for(const [name,value] of [['share',token],['photoIds',JSON.stringify(ids)],['variant',variant]]){const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;f.append(el)}document.body.append(f);f.submit();setTimeout(()=>f.remove(),60000)}
