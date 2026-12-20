@@ -122,7 +122,16 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   return frame.aspect
  }
  const cover=pick('#hero img');
- cover.onload=()=>fit(cover,cover.dataset.id);
+ function centerFocus(img,x,y){
+ if(!img.naturalWidth||!img.clientWidth)return;
+ const w=img.clientWidth,h=img.clientHeight,k=Math.max(w/img.naturalWidth,h/img.naturalHeight);
+ const offset=(size,total,p)=>Math.min(0,Math.max(size-total,size/2-total*p/100))+'px';
+ img.style.objectPosition=offset(w,img.naturalWidth*k,x)+' '+offset(h,img.naturalHeight*k,y)
+}
+ if(info.coverId&&Number.isFinite(info.focusX)&&Number.isFinite(info.focusY)){
+  cover.onload=()=>centerFocus(cover,info.focusX,info.focusY);
+  new ResizeObserver(cover.onload).observe(cover)
+ }else cover.onload=()=>fit(cover,cover.dataset.id);
  watch(pick('#hero img'),info.coverId||items[0].id);
  const scrollGrid=()=>{pick('#only button').lastChild.textContent=L[27];pick('#only').hidden=!only;window.scrollTo(0,hero.offsetHeight)};
  pick('#go').onclick=scrollGrid;
