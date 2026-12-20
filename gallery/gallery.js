@@ -1,8 +1,8 @@
 const strings={
- es:{quality:'Calidad de descarga',original:'Calidad original',social:'Para redes sociales',eyebrow:'Tu galería privada',title:'Su historia',intro:'Revivan cada momento, elijan sus fotos favoritas y descárguenlas.',selectAll:'Seleccionar todas',clear:'Quitar selección',downloadSelected:'Descargar selección',downloadAll:'Descargar carpeta',select:'Elegir',selected:'Elegida ✓',loading:'Cargando fotografías…',invalid:'Esta galería no está disponible. Comprueba el enlace o contacta con tu fotógrafo.',empty:'Esta carpeta todavía no tiene fotografías.',noFolders:'Esta galería todavía no tiene carpetas disponibles.',error:'No se pudieron cargar las fotografías. Inténtalo de nuevo.',count:n=>`${n} seleccionadas`,close:'Cerrar',open:'Abrir fotografía',name:'Foto'},
- en:{quality:'Download quality',original:'Original quality',social:'For social media',eyebrow:'Your private gallery',title:'Your story',intro:'Relive each moment, choose your favorites and download your photographs.',selectAll:'Select all',clear:'Clear selection',downloadSelected:'Download selected',downloadAll:'Download folder',select:'Select',selected:'Selected ✓',loading:'Loading photographs…',invalid:'This gallery is unavailable. Check your link or contact your photographer.',empty:'There are no photographs in this folder yet.',noFolders:'This gallery has no available folders yet.',error:'Photos could not be loaded. Please try again.',count:n=>`${n} selected`,close:'Close',open:'Open photograph',name:'Photo'},
- ru:{quality:'Качество скачивания',original:'Оригинальное качество',social:'Для соцсетей',eyebrow:'Ваша персональная галерея',title:'Ваша история',intro:'Пересматривайте моменты, выбирайте любимые фотографии и скачивайте их.',selectAll:'Выбрать все',clear:'Снять выделение',downloadSelected:'Скачать выбранные',downloadAll:'Скачать папку',select:'Выбрать',selected:'Выбрано ✓',loading:'Загружаем фотографии…',invalid:'Галерея недоступна. Проверьте ссылку или свяжитесь с фотографом.',empty:'В этой папке пока нет фотографий.',noFolders:'В этой галерее пока нет доступных папок.',error:'Не удалось загрузить фотографии. Попробуйте ещё раз.',count:n=>`Выбрано: ${n}`,close:'Закрыть',open:'Открыть фотографию',name:'Фотография'},
- pt:{quality:'Qualidade do download',original:'Qualidade original',social:'Para redes sociais',eyebrow:'Sua galeria privada',title:'Sua história',intro:'Reviva cada momento, escolha suas favoritas e baixe suas fotografias.',selectAll:'Selecionar todas',clear:'Limpar seleção',downloadSelected:'Baixar selecionadas',downloadAll:'Baixar pasta',select:'Selecionar',selected:'Selecionada ✓',loading:'Carregando fotografias…',invalid:'Esta galeria está indisponível. Verifique o link ou entre em contato com seu fotógrafo.',empty:'Esta pasta ainda não tem fotografias.',noFolders:'Esta galeria ainda não tem pastas disponíveis.',error:'Não foi possível carregar as fotos. Tente novamente.',count:n=>`${n} selecionadas`,close:'Fechar',open:'Abrir fotografia',name:'Foto'}
+ es:{quality:'Elige el tamaño',original:'Tamaño original',social:'Para redes sociales',eyebrow:'Tu galería privada',title:'Su historia',intro:'Revivan cada momento, elijan sus fotos favoritas y descárguenlas.',selectAll:'Seleccionar todas',clear:'Quitar selección',downloadSelected:'Descargar selección',downloadAll:'Descargar carpeta',select:'Elegir',selected:'Elegida ✓',loading:'Cargando fotografías…',invalid:'Esta galería no está disponible. Comprueba el enlace o contacta con tu fotógrafo.',empty:'Esta carpeta todavía no tiene fotografías.',noFolders:'Esta galería todavía no tiene carpetas disponibles.',error:'No se pudieron cargar las fotografías. Inténtalo de nuevo.',count:n=>`${n} seleccionadas`,close:'Cerrar',open:'Abrir fotografía',name:'Foto'},
+ en:{quality:'Choose size',original:'Original size',social:'For social media',eyebrow:'Your private gallery',title:'Your story',intro:'Relive each moment, choose your favorites and download your photographs.',selectAll:'Select all',clear:'Clear selection',downloadSelected:'Download selected',downloadAll:'Download folder',select:'Select',selected:'Selected ✓',loading:'Loading photographs…',invalid:'This gallery is unavailable. Check your link or contact your photographer.',empty:'There are no photographs in this folder yet.',noFolders:'This gallery has no available folders yet.',error:'Photos could not be loaded. Please try again.',count:n=>`${n} selected`,close:'Close',open:'Open photograph',name:'Photo'},
+ ru:{quality:'Выберите размер',original:'Оригинальный размер',social:'Для соцсетей',eyebrow:'Ваша персональная галерея',title:'Ваша история',intro:'Пересматривайте моменты, выбирайте любимые фотографии и скачивайте их.',selectAll:'Выбрать все',clear:'Снять выделение',downloadSelected:'Скачать выбранные',downloadAll:'Скачать папку',select:'Выбрать',selected:'Выбрано ✓',loading:'Загружаем фотографии…',invalid:'Галерея недоступна. Проверьте ссылку или свяжитесь с фотографом.',empty:'В этой папке пока нет фотографий.',noFolders:'В этой галерее пока нет доступных папок.',error:'Не удалось загрузить фотографии. Попробуйте ещё раз.',count:n=>`Выбрано: ${n}`,close:'Закрыть',open:'Открыть фотографию',name:'Фотография'},
+ pt:{quality:'Escolha o tamanho',original:'Tamanho original',social:'Para redes sociais',eyebrow:'Sua galeria privada',title:'Sua história',intro:'Reviva cada momento, escolha suas favoritas e baixe suas fotografias.',selectAll:'Selecionar todas',clear:'Limpar seleção',downloadSelected:'Baixar selecionadas',downloadAll:'Baixar pasta',select:'Selecionar',selected:'Selecionada ✓',loading:'Carregando fotografias…',invalid:'Esta galeria está indisponível. Verifique o link ou entre em contato com seu fotógrafo.',empty:'Esta pasta ainda não tem fotografias.',noFolders:'Esta galeria ainda não tem pastas disponíveis.',error:'Não foi possível carregar as fotos. Tente novamente.',count:n=>`${n} selecionadas`,close:'Fechar',open:'Abrir fotografia',name:'Foto'}
 };
 const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const saveLabels={
@@ -165,11 +165,26 @@ function pump(){
  }
 }
 async function photoURL(id,variant){const result=await api(`/api/share/photos/${encodeURIComponent(id)}/download?variant=${encodeURIComponent(variant)}`);if(result.blob instanceof Blob)return URL.createObjectURL(result.blob);const u=new URL(result.url);if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');return u.href}
-const preview=id=>photoURL(id,"preview");
+const recent=new Map();
+async function preview(id){
+ let entry=recent.get(id);
+ if(!entry||Date.now()-entry.time>60000){
+  entry={time:Date.now(),request:api('/api/share/photos/'+encodeURIComponent(id)+'/download?variant=preview')};
+  recent.set(id,entry);
+  if(recent.size>16)recent.delete(recent.keys().next().value)
+ }
+ try{
+  const result=await entry.request;
+  if(result.blob instanceof Blob)return URL.createObjectURL(result.blob);
+  const u=new URL(result.url);
+  if(u.protocol!=='https:'||u.hostname!=='s3.us-west-004.backblazeb2.com')throw new Error('invalid');
+  recent.delete(id);return u.href
+ }catch(e){recent.delete(id);throw e}
+}
 pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=12');
+const {album}=await import('./mobile.js?v=13');
 await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,
  setPhotos:items=>{photos=items},desktop:!phone.matches,ui});

@@ -171,3 +171,15 @@ html:has(.album dialog[open]){overflow:hidden}
  clip-path:inset(calc(50% - 50% * var(--y)) calc(50% - 50% * var(--x)))
 }
 .cell img:not([src]),#cover img:not([src]){visibility:hidden}
+
+.desktop #hero,#hero{padding:96px 6% 108px;align-items:center;text-align:center;justify-content:flex-end;color:white}
+.desktop #cover{width:100%}
+.desktop #hero:after,#hero:after{display:block;background:linear-gradient(#0004,transparent 32%,#0002 50%,#000b)}
+.desktop #go,#hero #go{position:absolute;left:calc(50% - 22px);bottom:36px;justify-content:center}
+#hero h1{text-wrap:balance;text-shadow:0 2px 24px #0006}
+#chooseLanguage{position:absolute;top:max(20px,env(safe-area-inset-top));right:5%;display:flex;align-items:center;gap:10px;padding:5px 14px;background:#151515ad;border:1px solid #fff6;border-radius:28px;font:14px system-ui;color:white}
+#chooseLanguage select{font:inherit;color:white;background:transparent;border:0;min-height:34px;cursor:pointer}
+#chooseLanguage option{color:black;background:white}
+body:not(.desktop) #albums{padding:18px 14px;position:sticky;top:0;background:#1e1e1e;z-index:3}
+#albums button{flex:none;min-height:42px;color:#ccc}
+#albums button[aria-pressed=true]{color:white;box-shadow:inset 0 -2px white}

@@ -33,11 +33,11 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  try{
   info=await api('/api/share');
   if(!info.folders.length)return setStatus(t('noFolders'));
-  for(const f of info.folders){
+  groups=await Promise.all(info.folders.map(async f=>{
    const {photos}=await api('/api/share/folders/'+encodeURIComponent(f.id));
    photos.sort((a,b)=>a.displayName.localeCompare(b.displayName,lang,{numeric:true}));
-   groups.push({...f,photos});items.push(...photos)
-  }
+   return {...f,photos}
+  }));items=groups.flatMap(g=>g.photos)
  }catch{return setStatus(t('error'))}
  if(!items.length)return setStatus(t('empty'));
  setPhotos(items);
@@ -81,7 +81,9 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  for(const b of light.querySelectorAll('button'))b.title=b.getAttribute('aria-label');
  const settings=document.createElement('label');
  settings.append(quality);quality.hidden=false;quality.setAttribute('aria-label',t('quality'));
- pick('#end').append(language,settings);
+ const chooser=document.createElement('label');
+ chooser.id='chooseLanguage';chooser.append({ru:'Выберите язык',es:'Elige tu idioma',en:'Choose language',pt:'Escolha o idioma'}[lang],language);
+ hero.append(chooser);pick('#end').append(settings);
  language.onchange=()=>{localStorage.setItem('gallery-language',language.value);location.reload()};
  // Detect only centered white mats on all four sides. Work on a small,
  // disposable copy in this browser. The download and source URL stay intact.
@@ -142,7 +144,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   selection.clear();updateBar();
   tiles.querySelectorAll('.check').forEach(b=>b.setAttribute('aria-pressed',false))
  };
- bar.querySelector('#batch').onclick=()=>formDownload([...selection]);
+ bar.querySelector('#batch').onclick=()=>sizeMenu(()=>formDownload([...selection]));
  function rowSize(list,i){
   const left=list.length-i;
   if(!desktop)return left===3&&list.slice(i).every(p=>ratio(p)<1)?3:
@@ -157,15 +159,27 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   return n
  }
  const folders=document.createElement('div');folders.id='albums';
+ const target=fragment.get('p');
+ let current=groups.find(g=>target?.length===16&&g.photos.some(p=>p.id.startsWith(target)))||groups.find(g=>g.id===fragment.get('folder'))||groups.find(g=>g.photos.length);
+ function enter(g){
+  current=g;only=false;selection.clear();updateBar();
+  history.replaceState(null,'',base+'&folder='+encodeURIComponent(g.id));
+  draw();scrollGrid()
+ }
  function draw(){
   folders.replaceChildren();
   clearGrid(tiles);nodes.clear();tiles.replaceChildren();
-  visible=only?items.filter(p=>favorites.has(p.id)):items;
+  visible=only?items.filter(p=>favorites.has(p.id)):current.photos;
   if(!visible.length)tiles.textContent=L[28];
   for(const g of groups){
+   if(groups.length>1){
+    const tab=document.createElement('button');tab.textContent=g.title;
+    tab.setAttribute('aria-pressed',!only&&current===g);tab.onclick=()=>enter(g);folders.append(tab)
+   }
+   if(!only&&current!==g)continue;
    const list=only?g.photos.filter(p=>favorites.has(p.id)):g.photos;
    if(!list.length)continue;
-   if(groups.length>1){const h=document.createElement('h2');h.textContent=g.title;tiles.append(h)}
+   if(only&&groups.length>1){const h=document.createElement('h2');h.textContent=g.title;tiles.append(h)}
    for(let i=0;i<list.length;){
     const count=rowSize(list,i);
     const row=list.slice(i,i+count),strip=document.createElement('div');
@@ -175,10 +189,6 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
      strip.style.height='calc((100cqw - '+((desktop?2:4)*(count-1))+'px) / '+total+')';
     }
     resizeRow();
-    if(i===0&&desktop){
-     const jump=document.createElement('button');jump.textContent=g.title||L[27];
-     jump.onclick=()=>strip.scrollIntoView({behavior:'smooth'});folders.append(jump)
-    }
     for(const p of row){
      const cell=document.createElement('article'),n=indices.get(p);
      cell.className='cell';cell.style.flex=String(ratio(p));
@@ -190,7 +200,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
       open.append(badge)
      }
      img.dataset.index=n;img.alt=p.displayName;img.decoding='async';
-     open.onclick=()=>view(p);get.onclick=()=>savePhoto(p);heart.onclick=()=>toggle(p);
+     open.onclick=()=>view(p);get.onclick=()=>single(p);heart.onclick=()=>toggle(p);
      get.setAttribute('aria-label',L[2]);heart.setAttribute('aria-label',L[3]);
      heart.setAttribute('aria-pressed',favorites.has(p.id));nodes.set(p,heart);
      if(desktop){
@@ -245,7 +255,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  pick('#leave').onclick=()=>light.close();
  light.onclose=()=>{revision++;resetView();if(fullscreen&&document.fullscreenElement)document.exitFullscreen();large.removeAttribute('src');if(only)draw()};
  pick('#like').onclick=()=>toggle(items[active]);
- pick('#get').onclick=()=>savePhoto(items[active]);
+ pick('#get').onclick=()=>single(items[active]);
  pick('#send').onclick=()=>share(base+'&p='+items[active].id.slice(0,16));
  if(desktop){
   pick('#prev').onclick=()=>step(-1);pick('#next').onclick=()=>step(1);
@@ -273,7 +283,6 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  },{passive:false});
  stage.onclick=e=>stage.classList.contains("magnified")?pick("#zoom").click():step(e.clientX<innerWidth/2?-1:1);
  light.onkeydown=e=>{if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)};
- const target=fragment.get('p');
  if(target&&target.length===16){const p=items.find(p=>p.id.startsWith(target));if(p){scrollGrid();view(p)}}
  const wide=(id,text,solid=false,k='')=>'<button id="'+id+'" class="wide '+(solid?'solid':'')+'">'+(k?icon(k):'')+text+'</button>';
  const field=(id,label,max,required=true)=>'<input id="'+id+'" aria-label="'+label+'" placeholder="'+label+'" maxlength="'+max+'" '+(required?'required':'')+'>';
@@ -310,24 +319,22 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
    if(navigator.share)await navigator.share({url,title});else location.href='mailto:?body='+encodeURIComponent(url)
   }catch(e){if(e.name!=='AbortError')notice.textContent=url}}
  }
- function download(){
-  panel('', '<button class="all">'+icon('box')+'<span><b>'+L[18]+'</b>'+L[19]+'</span>'+icon('next')+'</button>'+(favorites.size?wide('chosen',t('downloadSelected')+' · '+favorites.size):''));
-  const run=list=>{sheet.close();formDownload(list.map(p=>p.id))};
-  pick('#sheet .all').onclick=()=>run(items);
-  const variant=quality.cloneNode(true);variant.id='variant';variant.value=quality.value;
-  variant.onchange=()=>quality.value=variant.value;body.append(variant);
-  for(const g of groups){
-   if(groups.length>1){
-    const folder=document.createElement('button');folder.className='wide';
-    folder.textContent=t('downloadAll')+' · '+g.title;folder.onclick=()=>run(g.photos);body.append(folder)
-   }
-   if(desktop){
-    const select=document.createElement('button');select.className='wide';
-    select.textContent=t('selectAll')+(groups.length>1?' · '+g.title:'');
-    select.onclick=()=>{g.photos.forEach(p=>selection.add(p.id));draw();updateBar();sheet.close()};
-    body.append(select)
-   }
+ function sizeMenu(run){
+  panel(t('quality'),wide('originalSize',t('original'),true)+wide('socialSize',t('social')));
+  for(const v of ['original','social'])pick('#'+v+'Size').onclick=()=>{
+   quality.value=v;sheet.close();run()
   }
+ }
+ function single(p){if(p.mimeType)return savePhoto(p);sizeMenu(()=>savePhoto(p))}
+ function download(){
+  panel(L[2],(groups.length>1?wide('thisFolder','',true):'')+wide('everything',L[18]+' · '+L[19])+(favorites.size?wide('chosen',L[3]+' · '+favorites.size):'')+(desktop?wide('mark',t('selectAll')):''));
+  const run=list=>sizeMenu(()=>formDownload(list.map(p=>p.id)));
+  if(groups.length>1){
+   const btn=pick('#thisFolder');btn.textContent={ru:'Текущую папку',es:'Carpeta actual',en:'Current folder',pt:'Pasta atual'}[lang]+' · '+current.title;
+   btn.onclick=()=>run(current.photos)
+  }
+  pick('#everything').onclick=()=>run(items);
+  if(desktop)pick('#mark').onclick=()=>{visible.forEach(p=>selection.add(p.id));draw();updateBar();sheet.close()};
   if(favorites.size)pick('#chosen').onclick=()=>run(items.filter(p=>favorites.has(p.id)))
  }
  function choose(){
@@ -354,7 +361,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   }
  }
  ;[review,()=>share(base),download,choose,contact].forEach((fn,i)=>dock.children[i].onclick=fn);
- if(desktop)dock.prepend(folders);
+ if(desktop)dock.prepend(folders);else if(groups.length>1)hero.after(folders);
  const refresh=pick('#end').appendChild(document.createElement('button'));
  refresh.hidden=true;refresh.textContent={ru:'Показать новые фотографии',en:'Show new photos',es:'Ver fotos nuevas',pt:'Ver novas fotos'}[lang];
  refresh.onclick=()=>location.reload();
