@@ -1,4 +1,4 @@
-import {parseEntry,showEntry} from './entry.js?v=20';
+import {parseEntry,showEntry} from './entry.js?v=21';
 import {bytes,weight} from './sizes.js?v=19';
 import {ZipStore} from './zip-store.js?v=19';
 const strings={

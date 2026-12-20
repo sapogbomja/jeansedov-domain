@@ -198,3 +198,4 @@ body:not(.desktop) #albums{padding:18px 14px;position:sticky;top:0;background:#1
 #entry input::placeholder{color:#c4c4c4}
 #entry button{color:#191919;background:#f6f4ef;font-weight:500}
 #entry [role=alert]{margin:14px 0 0;color:#ffc4b7;font-size:14px}
+#entry a{display:inline-block;margin-top:22px;padding:12px 0;color:#d2cbc1;text-underline-offset:4px;font-size:14px}
