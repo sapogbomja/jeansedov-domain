@@ -96,30 +96,96 @@ async function savePhoto(photo){
   exportPhoto.hidden=false;
  }catch{if(!signal.aborted)hint.textContent=t('error')}
 }
-function formDownload(ids){
- if(ids.length===1)return savePhoto(photos.find(p=>p.id===ids[0]));
- if(!ids.length)return;
- if(ids.length>40){
-  const dialog=pick('#archives'),parts=pick('#parts');
-  parts.replaceChildren();
-  for(let i=0;i<ids.length;i+=40){
-   const chunk=ids.slice(i,i+40),button=document.createElement('button');
-   button.className='action';
-   button.textContent=chunk.length===1?t('saveImage')+' · '+(i+1):'↓ ZIP '+String(i/40+1).padStart(2,'0')+'    ·    '+(i+1)+' – '+(i+chunk.length);
-   if(pick('#quality').value==='original'){
-    const sizes=new Map(photos.map(p=>[p.id,p.byteSize]));
-    const mb=chunk.reduce((sum,id)=>sum+sizes.get(id),0)/1e6;
-    button.textContent+='    ·    '+Math.ceil(mb)+' MB';
+const crcTable=Uint32Array.from({length:256},(_,n)=>{
+ for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
+ return n
+});
+function record(size,fields){
+ const bytes=new Uint8Array(size),v=new DataView(bytes.buffer);
+ for(const [at,x,len] of fields)if(len===4)v.setUint32(at,x,true);else v.setUint16(at,x,true);
+ return bytes
+}
+// Standard ZIP, stored data, known sizes and CRC before writing any header.
+async function pack(files,signal,progress){
+ const entries=[],directory=[];let offset=0;
+ for(const [i,p] of files.entries()){
+  let blob;
+  for(let attempt=0;attempt<3;attempt++){
+   signal.throwIfAborted();
+   progress(i+1,attempt);
+   try{
+    const res=await fetch(service+'/gallery/archive',{method:'POST',signal,credentials:'omit',referrerPolicy:'strict-origin',redirect:'error',
+     body:new URLSearchParams({share:token,photoIds:JSON.stringify([p.id]),variant:'original'})});
+    if(!res.ok||!res.headers.get('content-type')?.startsWith('image/'))throw Error('unavailable');
+    blob=await res.blob();
+    if(blob.size!==Number(p.byteSize))throw Error('incomplete');
+    break
+   }catch(e){
+    if(signal.aborted||attempt===2)throw e;
+    await new Promise(r=>setTimeout(r,1500*(attempt+1)))
    }
-   button.onclick=()=>{
-    if(chunk.length===1)dialog.close();
-    formDownload(chunk)
-   };
-   parts.append(button);
   }
-  dialog.showModal();return;
+  let crc=0xffffffff;
+  for(let j=0;j<blob.size;j+=4194304){
+   signal.throwIfAborted();
+   const data=new Uint8Array(await blob.slice(j,j+4194304).arrayBuffer());
+   for(let k=0;k<data.length;k++)crc=crcTable[(crc^data[k])&255]^(crc>>>8)
+  }
+  crc=(crc^0xffffffff)>>>0;
+  const name=new TextEncoder().encode(String(i+1).padStart(3,'0')+'-'+p.displayName.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_'));
+  const fields=[[4,20],[6,2048],[12,33],[14,crc,4],[18,blob.size,4],[22,blob.size,4],[26,name.length]];
+  entries.push(record(30,[[0,0x04034b50,4],...fields]),name,blob);
+  directory.push(record(46,[[0,0x02014b50,4],[4,20],...fields.map(([a,b,c])=>[a+2,b,c]),[42,offset,4]]),name);
+  offset+=30+name.length+blob.size
  }
- submitDownload(ids,pick('#quality').value)
+ const end=record(22,[[0,0x06054b50,4],[8,files.length],[10,files.length],[12,directory.reduce((n,x)=>n+x.length,0),4],[16,offset,4]]);
+ return new Blob([...entries,...directory,end],{type:'application/zip'})
+}
+function formDownload(ids){
+ if(!ids.length)return;
+ const byId=new Map(photos.map(p=>[p.id,p])),files=ids.map(id=>byId.get(id));
+ if(files.length===1)return savePhoto(files[0]);
+ const variant=pick('#quality').value,original=variant==='original';
+ const limit=appleMobile?280e6:500e6;
+ const groups=[];let size=0;
+ for(const p of files){
+  const n=original?Number(p.byteSize):0;
+  if(!groups.length||groups.at(-1).length>=40||size+n>limit){groups.push([]);size=0}
+  groups.at(-1).push(p);size+=n
+ }
+ if(groups.length===1&&(!original||files.some(p=>p.mimeType)))return submitDownload(ids,variant);
+ const dialog=pick('#archives'),parts=pick('#parts');
+ const words={ru:['Подготовка','Сохранить ZIP','Повторить','Оставьте страницу открытой. Скачивайте части по очереди.'],es:['Preparando','Guardar ZIP','Reintentar','Mantén la página abierta y descarga las partes una por una.'],en:['Preparing','Save ZIP','Retry','Keep this page open and download one part at a time.'],pt:['Preparando','Salvar ZIP','Tentar novamente','Mantenha a página aberta e baixe uma parte por vez.']}[lang];
+ parts.replaceChildren();let start=1,controller,url,last;
+ const reset=()=>{if(url)URL.revokeObjectURL(url);url=null;if(last)last.textContent=(last.dataset.saved?'✓ ':'')+last.dataset.label};
+ dialog.onclose=()=>{controller?.abort();reset()};
+ if(original)parts.append(words[3]);
+ for(const [index,chunk] of groups.entries()){
+  const b=document.createElement('button'),num=String(index+1).padStart(2,'0');
+  b.className='action';
+  const label=(chunk.length===1?t('saveImage')+' · '+start:'↓ ZIP '+num+' · '+start+' – '+(start+chunk.length-1))+(original?' · '+Math.ceil(chunk.reduce((s,p)=>s+Number(p.byteSize),0)/1e6)+' MB':'');
+  start+=chunk.length;b.dataset.label=b.textContent=label;
+  b.onclick=async()=>{
+   if(chunk.length===1){dialog.close();return savePhoto(chunk[0])}
+   if(!original||chunk.some(p=>p.mimeType))return submitDownload(chunk.map(p=>p.id),variant);
+   if(last===b&&url){
+    const a=document.createElement('a');a.href=url;a.download='Jean-Sedov-'+num+'.zip';document.body.append(a);a.click();a.remove();b.dataset.saved='1';b.textContent='✓ '+label;return
+   }
+   reset();last=b;controller=new AbortController();
+   const {signal}=controller,buttons=[...parts.querySelectorAll('button')];
+   buttons.forEach(btn=>btn.disabled=true);
+   try{
+    const zip=await pack(chunk,signal,(i,retry)=>{b.textContent=(retry?words[2]:words[0])+' · '+i+' / '+chunk.length});
+    if(signal.aborted)return;
+    url=URL.createObjectURL(zip);b.textContent=words[1]+' '+num+' · '+Math.ceil(zip.size/1e6)+' MB';
+    if(!appleMobile){b.disabled=false;b.click()}
+   }catch{if(!signal.aborted)b.textContent=words[2]+' · '+label}
+   finally{buttons.forEach(btn=>btn.disabled=false)}
+  };
+  parts.append(b)
+ }
+ dialog.showModal();dialog.scrollTop=0;
+ if(groups.length===1)parts.querySelector('button').click()
 }
 function submitDownload(ids,variant){
  const f=document.createElement('form');f.method='POST';f.action=service+'/gallery/archive';f.style.display='none';for(const [name,value] of [['share',token],['photoIds',JSON.stringify(ids)],['variant',variant]]){const el=document.createElement('input');el.type='hidden';el.name=name;el.value=value;f.append(el)}document.body.append(f);f.submit();setTimeout(()=>f.remove(),60000)}
