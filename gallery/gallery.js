@@ -106,24 +106,36 @@ function record(size,fields){
  return bytes
 }
 // Standard ZIP, stored data, known sizes and CRC before writing any header.
-async function pack(files,signal,progress){
+async function pack(files,signal,progress,variant,done){
  const entries=[],directory=[];let offset=0;
  for(const [i,p] of files.entries()){
-  let blob;
-  for(let attempt=0;attempt<3;attempt++){
+  let blob=done[i];
+  if(!blob)for(let attempt=0;attempt<3;attempt++){
    signal.throwIfAborted();
    progress(i+1,attempt);
+   const task=new AbortController(),abort=()=>task.abort();
+   signal.addEventListener('abort',abort,{once:true});
+   const timer=setTimeout(abort,120000);
    try{
-    const res=await fetch(service+'/gallery/archive',{method:'POST',signal,credentials:'omit',referrerPolicy:'strict-origin',redirect:'error',
-     body:new URLSearchParams({share:token,photoIds:JSON.stringify([p.id]),variant:'original'})});
+    let res=await fetch(service+'/api/share/photos/'+encodeURIComponent(p.id)+'/download?variant='+variant,{
+     headers:{'x-gallery-token':token},signal:task.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
+    if(res.ok&&res.headers.get('content-type')?.startsWith('application/json'))
+     res=await fetch(service+'/gallery/archive',{method:'POST',signal:task.signal,credentials:'omit',referrerPolicy:'strict-origin',redirect:'error',
+     body:new URLSearchParams({share:token,photoIds:JSON.stringify([p.id]),variant})});
     if(!res.ok||!res.headers.get('content-type')?.startsWith('image/'))throw Error('unavailable');
     blob=await res.blob();
-    if(blob.size!==Number(p.byteSize))throw Error('incomplete');
+    if(variant==='original'){
+     if(blob.size!==Number(p.byteSize))throw Error('incomplete');
+    }else{
+     const tail=new Uint8Array(await blob.slice(-2).arrayBuffer());
+     if(blob.type!=='image/jpeg'||tail[0]!==255||tail[1]!==217)throw Error('incomplete');
+    }
+    done[i]=blob;
     break
    }catch(e){
     if(signal.aborted||attempt===2)throw e;
     await new Promise(r=>setTimeout(r,1500*(attempt+1)))
-   }
+   }finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
   }
   let crc=0xffffffff;
   for(let j=0;j<blob.size;j+=4194304){
@@ -132,7 +144,7 @@ async function pack(files,signal,progress){
    for(let k=0;k<data.length;k++)crc=crcTable[(crc^data[k])&255]^(crc>>>8)
   }
   crc=(crc^0xffffffff)>>>0;
-  const name=new TextEncoder().encode(String(i+1).padStart(3,'0')+'-'+p.displayName.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_'));
+  const name=new TextEncoder().encode(String(i+1).padStart(3,'0')+'-'+(variant==='social'?p.displayName.replace(/\.[^.]+$/,'.jpg'):p.displayName).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_'));
   const fields=[[4,20],[6,2048],[12,33],[14,crc,4],[18,blob.size,4],[22,blob.size,4],[26,name.length]];
   entries.push(record(30,[[0,0x04034b50,4],...fields]),name,blob);
   directory.push(record(46,[[0,0x02014b50,4],[4,20],...fields.map(([a,b,c])=>[a+2,b,c]),[42,offset,4]]),name);
@@ -153,13 +165,13 @@ function formDownload(ids){
   if(!groups.length||groups.at(-1).length>=40||size+n>limit){groups.push([]);size=0}
   groups.at(-1).push(p);size+=n
  }
- if(groups.length===1&&(!original||files.some(p=>p.mimeType)))return submitDownload(ids,variant);
+ if(groups.length===1&&files.some(p=>p.mimeType))return submitDownload(ids,variant);
  const dialog=pick('#archives'),parts=pick('#parts');
  const words={ru:['Подготовка','Сохранить ZIP','Повторить','Оставьте страницу открытой. Скачивайте части по очереди.'],es:['Preparando','Guardar ZIP','Reintentar','Mantén la página abierta y descarga las partes una por una.'],en:['Preparing','Save ZIP','Retry','Keep this page open and download one part at a time.'],pt:['Preparando','Salvar ZIP','Tentar novamente','Mantenha a página aberta e baixe uma parte por vez.']}[lang];
  parts.replaceChildren();let start=1,controller,url,last;
  const reset=()=>{if(url)URL.revokeObjectURL(url);url=null;if(last)last.textContent=(last.dataset.saved?'✓ ':'')+last.dataset.label};
- dialog.onclose=()=>{controller?.abort();reset()};
- if(original)parts.append(words[3]);
+ dialog.onclose=()=>{controller?.abort();done=[];reset()};
+ parts.append(words[3]);let done=[];
  for(const [index,chunk] of groups.entries()){
   const b=document.createElement('button'),num=String(index+1).padStart(2,'0');
   b.className='action';
@@ -167,19 +179,20 @@ function formDownload(ids){
   start+=chunk.length;b.dataset.label=b.textContent=label;
   b.onclick=async()=>{
    if(chunk.length===1){dialog.close();return savePhoto(chunk[0])}
-   if(!original||chunk.some(p=>p.mimeType))return submitDownload(chunk.map(p=>p.id),variant);
+   if(chunk.some(p=>p.mimeType))return submitDownload(chunk.map(p=>p.id),variant);
    if(last===b&&url){
     const a=document.createElement('a');a.href=url;a.download='Jean-Sedov-'+num+'.zip';document.body.append(a);a.click();a.remove();b.dataset.saved='1';b.textContent='✓ '+label;return
    }
+   if(last!==b)done=[];
    reset();last=b;controller=new AbortController();
    const {signal}=controller,buttons=[...parts.querySelectorAll('button')];
    buttons.forEach(btn=>btn.disabled=true);
    try{
-    const zip=await pack(chunk,signal,(i,retry)=>{b.textContent=(retry?words[2]:words[0])+' · '+i+' / '+chunk.length});
+    const zip=await pack(chunk,signal,(i,retry)=>{b.textContent=(retry?words[2]:words[0])+' · '+i+' / '+chunk.length},variant,done);
     if(signal.aborted)return;
-    url=URL.createObjectURL(zip);b.textContent=words[1]+' '+num+' · '+Math.ceil(zip.size/1e6)+' MB';
+    done=[];url=URL.createObjectURL(zip);b.textContent=words[1]+' '+num+' · '+Math.ceil(zip.size/1e6)+' MB';
     if(!appleMobile){b.disabled=false;b.click()}
-   }catch{if(!signal.aborted)b.textContent=words[2]+' · '+label}
+   }catch{if(!signal.aborted)b.textContent=words[2]+' · '+done.length+' / '+chunk.length+' · ZIP '+num}
    finally{buttons.forEach(btn=>btn.disabled=false)}
   };
   parts.append(b)
