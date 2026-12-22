@@ -200,3 +200,42 @@ body:not(.desktop) #albums{padding:18px 14px;position:sticky;top:0;background:#1
 #entry button{color:#191919;background:#f6f4ef;font-weight:500}
 #entry [role=alert]{margin:14px 0 0;color:#ffc4b7;font-size:14px}
 #entry a{display:inline-block;margin-top:22px;padding:12px 0;color:#d2cbc1;text-underline-offset:4px;font-size:14px}
+
+/* Project-specific display settings */
+#tiles,.desktop #tiles,.strip,.desktop .strip{gap:var(--spacing)}
+.columnGrid{columns:3;column-gap:var(--spacing)}
+.columnGrid .strip{break-inside:avoid;margin-bottom:var(--spacing);max-height:none}
+#tiles h2{scroll-margin-top:80px}
+#cover video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#hero[data-mode="2"] #cover,#hero[data-mode="2"]:after{display:none}
+#hero[data-mode="2"]{min-height:0;padding-block:110px 84px;color:inherit}
+#hero[data-mode="2"] h1{ text-shadow:none }
+body:not(.desktop) #hero[data-mode="0"]{min-height:60svh;padding-bottom:84px}
+.desktop #hero[data-mode="1"]{padding-left:54%;padding-right:4%;justify-content:center;color:inherit}
+.desktop #hero[data-mode="1"] #cover{width:50%}
+.desktop #hero[data-mode="1"]:after{display:none}
+.desktop #hero[data-mode="1"] #go{left:calc(75% - 22px)}
+#hero[data-font]:not([data-font="2"]) h1{text-transform:none}
+#hero[data-font="0"] h1{font-family:Georgia,serif;font-style:italic}
+#hero[data-font="1"] h1{font-family:system-ui,sans-serif;font-weight:500}
+#hero[data-font="3"] h1{font-family:Georgia,serif}
+#hero[data-font="4"] h1{font-family:"Snell Roundhand","Segoe Script",cursive;font-style:italic;font-weight:600}
+#hero[data-font="5"] h1{font-family:"Noto Sans",sans-serif;font-weight:300;letter-spacing:.05em}
+#hero[data-heading="0"] h1{font-size:clamp(22px,3vw,35px)}
+#hero[data-heading="1"] h1{font-size:clamp(28px,4vw,50px)}
+.desktop.descriptions #dock>button:not(:nth-child(4),:last-child){width:auto;padding:0 8px}
+.desktop.descriptions #dock>button:not(:last-child) span{display:block;color:inherit;font-size:11px}
+.desktop.descriptions #dock{flex-wrap:wrap;height:auto;min-height:142px;padding:20px 0 32px}
+.desktop.descriptions #albums{min-width:120px}
+body.iconsOnly:not(.desktop) #dock span{display:none}
+body.iconsOnly:not(.desktop) #dock svg{width:24px;height:24px}
+body.bright,body.bright #only,body.bright #albums{background:#fff;color:#222;--paper:#fff;--ink:#222;--rule:#ddd}
+.bright #albums button,.bright #end label,.bright #end select{color:#444}
+.bright #albums button[aria-pressed=true]{color:#111;box-shadow:inset 0 -2px #111}
+.bright #end select{color-scheme:light}
+.bright .cell{background:#eee;color:white}
+.bright #selection,.bright:not(.desktop) #dock,.bright #dock>button:last-child{color:white}
+.bright.desktop #dock>button:nth-child(4){border-color:#555}
+.bright.desktop #dock>button:nth-child(4) span{color:inherit}
+.bright.desktop #dock:after{border-color:#ddd}
+.bright.desktop #dock button:hover{color:#111;background:#eee}

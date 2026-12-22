@@ -30,7 +30,7 @@ function ui(){document.documentElement.lang=lang;pick('#language').value=lang;do
  pick('#closeSave').setAttribute('aria-label',t('close'));
  pick('#archives h2').textContent=partsTitle[lang];
  pick('#closeParts').setAttribute('aria-label',t('close'));}
-async function api(path){const response=await fetch(service+path,{credentials:'omit',headers:{'x-gallery-token':token},cache:'no-store',referrerPolicy:'no-referrer'});if(!response.ok)throw Object.assign(new Error('unavailable'),{status:response.status});if(response.headers.get('content-type')?.startsWith('image/'))return {blob:await response.blob()};return response.json()}
+async function api(path){const response=await fetch(service+path,{credentials:'omit',headers:{'x-gallery-token':token},cache:'no-store',referrerPolicy:'no-referrer'});if(!response.ok)throw Object.assign(new Error('unavailable'),{status:response.status});if(/^(image|video)\//.test(response.headers.get('content-type')))return {blob:await response.blob()};return response.json()}
 const saveDialog=pick('#saveDialog'),exportPhoto=pick('#exportPhoto'),hint=pick('#saveHint'),fullPhoto=pick('#fullPhoto');
 let requestController,objectURL;
 function clearSave(){
@@ -426,7 +426,7 @@ pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=25');
+const {album}=await import('./mobile.js?v=26');
 const initialStatus=pick('#status'),controls=pick('#language').parentElement;
 function recover(reason){
  showEntry(lang,reason,openGallery)
@@ -442,7 +442,7 @@ async function openGallery(fragment,language=lang){
  if(clean.href!==location.href)history.replaceState(history.state,'',clean);
  controls.append(pick('#language'));
  pick('main').replaceChildren(initialStatus);
- await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,recover,
+ await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,photoURL,preview,release,savePhoto,formDownload,setStatus,recover,
   setPhotos:items=>{photos=items},desktop:!phone.matches,ui})
 }
 function addressEntry(){

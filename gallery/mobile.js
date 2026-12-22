@@ -24,7 +24,7 @@ const paths={
 };
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const action=(id,k,label,style='')=>'<button class="'+style+'" id="'+id+'" aria-label="'+label+'">'+icon(k)+'</button>';
-export async function album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,savePhoto,formDownload,setStatus,recover,setPhotos,release,desktop,ui}){
+export async function album({watch,clearGrid,pick,api,token,service,fragment,lang,t,photoURL,preview,savePhoto,formDownload,setStatus,recover,setPhotos,release,desktop,ui}){
  const L=labels[lang],main=pick('main'),status=pick('#status'),language=pick('#language');
  ui();
  const quality=pick("#quality");quality.hidden=true;document.body.append(quality);main.replaceChildren(status);
@@ -75,7 +75,19 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  <dialog id="light"><div id="stage"><img alt=""></div><header><span></span><div></div>${action('leave','x',t('close'))}</header>
  <nav>${action('send','share',L[1])}${action('like','heart',L[3])}${action('get','down',L[2])}</nav></dialog>
  <dialog id="sheet">${action('dismiss','x',t('close'),'dismiss')}<section></section><div id="notice" role="status"></div></dialog>`;
+ const design=info.design?JSON.parse(info.design):{};
+ const mode=desktop?design.computer:design.phone;
+ const columns=desktop&&design.layout===1,continuous=design.folders===1&&groups.length>1;
+ const gap=[desktop?2:4,10,20][design.gap??0];
+ document.body.style.setProperty('--spacing',gap+'px');
+ document.body.classList.toggle('bright',design.theme===1);
+ document.body.classList.toggle('descriptions',design.labels===0);
+ document.body.classList.toggle('iconsOnly',design.labels===1);
  const hero=pick('#hero'),tiles=pick('#tiles'),dock=pick('#dock'),light=pick('#light'),sheet=pick('#sheet'),body=pick('#sheet section'),notice=pick('#notice');
+ hero.dataset.mode=mode??(desktop?0:1);
+ hero.dataset.font=design.font??2;
+ hero.dataset.heading=design.heading??2;
+ for(const [i,b] of [...dock.children].entries())b.ariaLabel=L[i];
  const copy={
   ru:['Доступно до','Файлов','Для печати','Для телефона и соцсетей','Подключитесь к Wi-Fi и проверьте свободное место.'],
   es:['Disponible hasta el','Archivos','Para imprimir','Para celular y redes','Usa Wi-Fi y comprueba el espacio disponible.'],
@@ -152,7 +164,19 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   cover.onload=()=>centerFocus(cover,info.focusX,info.focusY);
   new ResizeObserver(cover.onload).observe(cover)
  }else cover.onload=()=>fit(cover,cover.dataset.id);
- watch(pick('#hero img'),info.coverId||items[0].id);
+ const coverItem=items.find(p=>p.id===info.coverId)||items[0];
+ if(mode!==2)watch(cover,coverItem.id);
+ if(mode!==2&&info.coverId&&coverItem.mimeType?.startsWith('video/')&&coverItem.byteSize<=500000000){
+  const video=document.createElement('video');
+  video.muted=true;video.playsInline=true;video.loop=true;video.autoplay=true;
+  video.style.objectPosition=(info.focusX??50)+'% '+(info.focusY??50)+'%';
+  video.onplaying=()=>{video.hidden=false};video.hidden=true;
+  video.onerror=()=>video.remove();
+  if(video.canPlayType(coverItem.mimeType)&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!navigator.connection?.saveData){
+   cover.after(video);
+   photoURL(coverItem.id,'cover').then(url=>{video.src=url}).catch(()=>video.remove())
+  }
+ }
  const scrollGrid=()=>{pick('#only button').lastChild.textContent=L[27];pick('#only').hidden=!only;window.scrollTo(0,hero.offsetHeight)};
  pick('#go').onclick=scrollGrid;
  pick('#top').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
@@ -176,6 +200,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  bar.querySelector('#batch').onclick=()=>sizeMenu(items.filter(p=>selection.has(p.id)),()=>formDownload([...selection]));
  function rowSize(list,i){
   const left=list.length-i;
+  if(!desktop&&design.mobile===1)return 1;
   if(!desktop)return left===3&&list.slice(i).every(p=>ratio(p)<1)?3:
    (left===1||ratio(list[i])>=1.35&&left!==3&&ratio(list[i+1])<1?1:2);
   let sum=0,n=0;
@@ -193,34 +218,38 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  function enter(g){
   current=g;only=false;selection.clear();updateBar();
   history.replaceState(history.state,'',base+'&folder='+encodeURIComponent(g.id));
-  draw();scrollGrid()
+  draw();scrollGrid();
+  if(continuous)tiles.querySelectorAll('h2')[groups.filter(v=>v.photos.length).indexOf(g)]?.scrollIntoView()
  }
  function draw(){
   folders.replaceChildren();
   clearGrid(tiles);nodes.clear();tiles.replaceChildren();
-  visible=only?items.filter(p=>favorites.has(p.id)):current.photos;
+  visible=only?items.filter(p=>favorites.has(p.id)):continuous?items:current.photos;
   if(!visible.length)tiles.textContent=L[28];
   for(const g of groups){
    if(groups.length>1){
     const tab=document.createElement('button');tab.textContent=g.title;
     tab.setAttribute('aria-pressed',!only&&current===g);tab.onclick=()=>enter(g);folders.append(tab)
    }
-   if(!only&&current!==g)continue;
+   if(!only&&!continuous&&current!==g)continue;
    const list=only?g.photos.filter(p=>favorites.has(p.id)):g.photos;
    if(!list.length)continue;
-   if(only&&groups.length>1){const h=document.createElement('h2');h.textContent=g.title;tiles.append(h)}
+   if((only||continuous)&&groups.length>1){const h=document.createElement('h2');h.textContent=g.title;tiles.append(h)}
+   const parent=columns?document.createElement('div'):tiles;
+   if(columns){parent.className='columnGrid';tiles.append(parent)}
    for(let i=0;i<list.length;){
-    const count=rowSize(list,i);
+    const count=columns?1:rowSize(list,i);
     const row=list.slice(i,i+count),strip=document.createElement('div');
-    strip.className='strip';tiles.append(strip);
+    strip.className='strip';parent.append(strip);
     function resizeRow(){
      const total=row.reduce((n,p)=>n+ratio(p),0);
-     strip.style.height='calc((100cqw - '+((desktop?2:4)*(count-1))+'px) / '+total+')';
+     if(columns){strip.style.aspectRatio=String(total);return}
+     strip.style.height='calc((100cqw - '+(gap*(count-1))+'px) / '+total+')';
     }
     resizeRow();
     for(const p of row){
      const cell=document.createElement('article'),n=indices.get(p);
-     cell.className='cell';cell.style.flex=String(ratio(p));
+     cell.className='cell';cell.style.flex=String(10*ratio(p));
      cell.innerHTML='<button class="openImage"><img alt=""></button><button class="mini get">'+icon('down')+'</button><button class="mini heart">'+icon('heart')+'</button>';
      const [open,get,heart]=cell.children,img=open.firstChild;
      if(p.mimeType?.startsWith('video/')){
@@ -247,7 +276,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
      }
      img.onload=()=>{
       const aspect=fit(img,p.id);
-      if(aspect){cell.style.flex=String(aspect);resizeRow()}
+      if(aspect){cell.style.flex=String(10*aspect);resizeRow()}
      };
      strip.append(cell);watch(img,p.id)
     }
