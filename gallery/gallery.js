@@ -1,4 +1,4 @@
-import {parseEntry,showEntry} from './entry.js?v=25';
+import {parseEntry} from './entry.js?v=27';
 import {bytes,weight} from './sizes.js?v=19';
 import {ZipStore,zipLength} from './zip-store.js?v=22';
 import {streamDestination} from './stream-save.js?v=22';
@@ -427,42 +427,36 @@ const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540p
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
 const {album}=await import('./mobile.js?v=26');
-const initialStatus=pick('#status'),controls=pick('#language').parentElement;
 function recover(reason){
- showEntry(lang,reason,openGallery)
+ if(reason!=='network'){
+  document.title='404 · Jean Sedov';
+  pick('main').innerHTML='<section id="entry"><h1>404</h1><a href="/">Jean Sedov · Fotografía</a></section>';
+  return
+ }
+ const [message,label]={
+  es:['No se pudieron cargar las fotos. Revisa tu conexión.','Volver a intentar'],
+  ru:['Не удалось загрузить фотографии. Проверьте интернет.','Попробовать снова'],
+  en:['Could not load photos. Check your connection.','Try again'],
+  pt:['Não foi possível carregar as fotos. Verifique sua conexão.','Tentar novamente']
+ }[lang];
+ const retry=document.createElement('button');
+ retry.textContent=label;retry.onclick=()=>location.reload();
+ pick('#status').textContent=message;pick('#status').append(retry)
 }
-async function openGallery(fragment,language=lang){
- lang=language;
+async function openGallery(fragment){
  token=fragment.get('s');
- // Pasted credentials stay on this page, even if the browser drops hashes
- // on external navigation. Never navigate to a URL supplied in the input.
  const clean=new URL(location.href);
  if(clean.searchParams.has('s'))clean.search='';
  clean.hash=fragment.toString();
  if(clean.href!==location.href)history.replaceState(history.state,'',clean);
- controls.append(pick('#language'));
- pick('main').replaceChildren(initialStatus);
  await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,photoURL,preview,release,savePhoto,formDownload,setStatus,recover,
   setPhotos:items=>{photos=items},desktop:!phone.matches,ui})
 }
 function addressEntry(){
  return parseEntry(location.hash||(new URLSearchParams(location.search).has('s')?location.search:''))
 }
-function resumeEntry(){
- const params=addressEntry();
- if(pick('#entry')&&params)openGallery(params,pick('#language').value)
-}
-window.addEventListener('hashchange',()=>{
- if(pick('#entry'))resumeEntry();
- else location.reload()
-});
+// A messenger may append the fragment after the first page load.
+window.addEventListener('hashchange',()=>location.reload());
 const initial=addressEntry();
 if(initial)await openGallery(initial);
-else{
- ui();recover('missing');
- // Some in-app browsers supply the fragment after the initial navigation.
- const initialPanel=pick('#entry');
- const delayed=()=>{if(initialPanel.isConnected)resumeEntry()};
- window.addEventListener('pageshow',delayed,{once:true});
- setTimeout(delayed,500)
-}
+else recover('missing');

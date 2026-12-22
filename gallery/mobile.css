@@ -188,19 +188,9 @@ body:not(.desktop) #albums{padding:18px 14px;position:sticky;top:0;background:#1
 #sheet .wide.withSize{flex-direction:column;gap:4px;padding:11px;overflow-wrap:anywhere;height:auto}
 .withSize small{font-size:13px;font-weight:400;opacity:.84}
 #parts progress{width:100%;accent-color:currentColor}
-#entry{min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:80px 24px 48px;text-align:center;box-sizing:border-box}
-#entry>div{max-width:390px;width:100%;min-width:0}
-#entry>select{position:absolute;right:20px;top:20px;background:transparent;color:inherit;border:0;font:inherit;padding:8px}
-#entry span{font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:#c6bcae}
-#entry h1{font:400 clamp(32px,8vw,42px)/1.15 "Tenor Sans",Georgia,serif;margin:16px 0}
-#entry p{font-size:15px;line-height:1.55;color:#ccc;margin:0 auto 26px}
-#entry input,#entry button{border-radius:9px;display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:14px 16px}
-#entry input{color:white;background:#292929;border:1px solid #686868;margin-bottom:12px}
-#entry input::placeholder{color:#c4c4c4}
-#entry button{color:#191919;background:#f6f4ef;font-weight:500}
-#entry [role=alert]{margin:14px 0 0;color:#ffc4b7;font-size:14px}
-#entry a{display:inline-block;margin-top:22px;padding:12px 0;color:#d2cbc1;text-underline-offset:4px;font-size:14px}
-
+#entry{min-height:100svh;display:grid;place-content:center;text-align:center}
+#entry a{font-size:16px;text-underline-offset:4px}
+#status button{margin:24px auto;text-decoration:underline}
 /* Project-specific display settings */
 #tiles,.desktop #tiles,.strip,.desktop .strip{gap:var(--spacing)}
 .columnGrid{columns:3;column-gap:var(--spacing)}
