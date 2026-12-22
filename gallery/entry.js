@@ -68,7 +68,7 @@ export function showEntry(lang,reason,onOpen){
  language.value=lang;
  language.onchange=()=>{
   document.documentElement.lang=language.value;
-  try{localStorage.setItem('gallery-language',language.value)}catch{}
+  try{history.replaceState({...history.state,galleryLanguage:language.value},'')}catch{}
   render()
  };
  panel.prepend(language);

@@ -104,7 +104,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  const chooser=document.createElement('label');
  chooser.id='chooseLanguage';chooser.append({ru:'Выберите язык',es:'Elige tu idioma',en:'Choose language',pt:'Escolha o idioma'}[lang],language);
  hero.append(chooser);pick('#end').append(settings);
- language.onchange=()=>{localStorage.setItem('gallery-language',language.value);location.reload()};
+ language.onchange=()=>{history.replaceState({...history.state,galleryLanguage:language.value},'');location.reload()};
  // Detect only centered white mats on all four sides. Work on a small,
  // disposable copy in this browser. The download and source URL stay intact.
  const frames=new Map();
@@ -192,7 +192,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  let current=groups.find(g=>target?.length===16&&g.photos.some(p=>p.id.startsWith(target)))||groups.find(g=>g.id===fragment.get('folder'))||groups.find(g=>g.photos.length);
  function enter(g){
   current=g;only=false;selection.clear();updateBar();
-  history.replaceState(null,'',base+'&folder='+encodeURIComponent(g.id));
+  history.replaceState(history.state,'',base+'&folder='+encodeURIComponent(g.id));
   draw();scrollGrid()
  }
  function draw(){

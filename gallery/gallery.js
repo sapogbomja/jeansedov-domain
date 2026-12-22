@@ -1,4 +1,4 @@
-import {parseEntry,showEntry} from './entry.js?v=21';
+import {parseEntry,showEntry} from './entry.js?v=25';
 import {bytes,weight} from './sizes.js?v=19';
 import {ZipStore,zipLength} from './zip-store.js?v=22';
 import {streamDestination} from './stream-save.js?v=22';
@@ -20,12 +20,9 @@ const allowed=['es','en','ru','pt'],pick=n=>document.querySelector(n);
 let token;
 const branded=location.origin==='https://jeansedov.com';
 const service=branded?'https://jean-gallery-security-test.sapogbomja.chatgpt.site':'';
-const preferred=navigator.language.slice(0,2).toLowerCase();
-let lang=allowed.includes(preferred)?preferred:'es';
-try{
- const saved=localStorage.getItem('gallery-language');
- if(allowed.includes(saved))lang=saved
-}catch{}
+// A new link opens in Spanish. Keep manual changes only for this history entry.
+const savedLanguage=history.state?.galleryLanguage;
+let lang=allowed.includes(savedLanguage)?savedLanguage:'es';
 const partsTitle={ru:'Скачать ZIP',es:'Descargar ZIP',en:'Download ZIP',pt:'Baixar ZIP'};
 let photos=[];
 const t=key=>strings[lang][key];
@@ -429,7 +426,7 @@ pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=24');
+const {album}=await import('./mobile.js?v=25');
 const initialStatus=pick('#status'),controls=pick('#language').parentElement;
 function recover(reason){
  showEntry(lang,reason,openGallery)
@@ -442,7 +439,7 @@ async function openGallery(fragment,language=lang){
  const clean=new URL(location.href);
  if(clean.searchParams.has('s'))clean.search='';
  clean.hash=fragment.toString();
- if(clean.href!==location.href)history.replaceState(null,'',clean);
+ if(clean.href!==location.href)history.replaceState(history.state,'',clean);
  controls.append(pick('#language'));
  pick('main').replaceChildren(initialStatus);
  await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,preview,release,savePhoto,formDownload,setStatus,recover,
