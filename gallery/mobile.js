@@ -407,7 +407,8 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  }
  function single(p){if(p.mimeType)return savePhoto(p);sizeMenu([p],()=>savePhoto(p))}
  function download(){
-  panel(L[2],wide('everything',L[18],true)+groups.map((g,i)=>wide(g===current?'thisFolder':'folder'+i,'')).join('')+(favorites.size?wide('chosen',L[3]):'')+(desktop?wide('mark',t('selectAll')):''));
+  const multiple=groups.length>1;
+  panel(L[2],(multiple?wide('everything',L[18],true):'')+groups.map((g,i)=>wide(g===current?'thisFolder':'folder'+i,'',!multiple)).join('')+(favorites.size?wide('chosen',L[3]):'')+(desktop?wide('mark',t('selectAll')):''));
   function option(btn,list,whole=false){
    detail(btn,summary(list));btn.disabled=!list.length;
    btn.onclick=()=>sizeMenu(list,()=>formDownload(list.map(p=>p.id),whole))
@@ -416,7 +417,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
    const btn=pick(g===current?'#thisFolder':'#folder'+i);
    btn.textContent=g.title;option(btn,g.photos)
   });
-  option(pick('#everything'),items,true);
+  if(multiple)option(pick('#everything'),items,true);
   if(desktop)pick('#mark').onclick=()=>{visible.forEach(p=>selection.add(p.id));draw();updateBar();sheet.close()};
   if(favorites.size)option(pick('#chosen'),items.filter(p=>favorites.has(p.id)))
  }

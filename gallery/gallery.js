@@ -429,7 +429,7 @@ pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=20');
+const {album}=await import('./mobile.js?v=24');
 const initialStatus=pick('#status'),controls=pick('#language').parentElement;
 function recover(reason){
  showEntry(lang,reason,openGallery)
