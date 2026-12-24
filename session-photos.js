@@ -33,6 +33,7 @@ const sessionPhotos = [
   ["dog-trimmed", "Девушка с собакой на руках", "Mujer con un perro en brazos", "Woman holding a dog", "怀抱小狗的女子", 1085, 1650],
   ["hat-trimmed", "Портрет в чёрной шляпе", "Retrato con sombrero negro", "Portrait in a black hat", "戴黑帽的人像", 1085, 1650],
   ["sunlight", "Портрет в полосах солнечного света", "Retrato entre franjas de sol", "Portrait in bands of sunlight", "光影中的人像", 1320, 1650],
+  ["portrait-287","Кошка и обручальные кольца","Gato y anillos de boda","Cat and wedding rings","戴戒指的手与猫",1178,1482],
 ];
 
 // Clickable areas in the original collage, in percentages.
