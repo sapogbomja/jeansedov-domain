@@ -20,13 +20,18 @@ const allowed=['es','en','ru','pt'],pick=n=>document.querySelector(n);
 let token;
 const branded=location.origin==='https://jeansedov.com';
 const service=branded?'https://jean-gallery-security-test.sapogbomja.chatgpt.site':'';
-// A new link opens in Spanish. Keep manual changes only for this history entry.
-const savedLanguage=history.state?.galleryLanguage;
-let lang=allowed.includes(savedLanguage)?savedLanguage:'es';
+// The switch passes the choice once through the fragment, even in webviews
+// that drop history.state on reload. openGallery strips it before sharing.
+const reloading=performance.getEntriesByType('navigation')[0]?.type==='reload';
+const choice=reloading && (new URLSearchParams(location.hash.slice(1)).get('ui')||history.state?.galleryLanguage);
+const lang=allowed.includes(choice)?choice:'en';
+const locale={en:'en-US',es:'es-MX',pt:'pt-BR',ru:'ru-RU'}[lang];
+document.documentElement.lang=locale;
+document.title={en:'Private gallery',es:'Galería privada',pt:'Galeria privada',ru:'Персональная галерея'}[lang]+' — Jean Sedov';
 const partsTitle={ru:'Скачать ZIP',es:'Descargar ZIP',en:'Download ZIP',pt:'Baixar ZIP'};
 let photos=[];
 const t=key=>strings[lang][key];
-function ui(){document.documentElement.lang=lang;pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));
+function ui(){pick('#language').value=lang;document.querySelectorAll('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));
  pick('#closeSave').setAttribute('aria-label',t('close'));
  pick('#archives h2').textContent=partsTitle[lang];
  pick('#closeParts').setAttribute('aria-label',t('close'));}
@@ -426,11 +431,11 @@ pick('#closeParts').onclick=()=>pick('#archives').close();
 const phone=matchMedia('(max-width:760px), (pointer:coarse) and (max-height:540px)');
 phone.addEventListener('change',()=>location.reload());
 document.body.classList.toggle('desktop',!phone.matches);
-const {album}=await import('./mobile.js?v=26');
+const {album}=await import('./mobile.js?v=28');
 function recover(reason){
  if(reason!=='network'){
   document.title='404 · Jean Sedov';
-  pick('main').innerHTML='<section id="entry"><h1>404</h1><a href="/">Jean Sedov · Fotografía</a></section>';
+  pick('main').innerHTML='<section id="entry"><h1>404</h1><a href="/">Jean Sedov</a></section>';
   return
  }
  const [message,label]={
@@ -448,8 +453,8 @@ async function openGallery(fragment){
  const clean=new URL(location.href);
  if(clean.searchParams.has('s'))clean.search='';
  clean.hash=fragment.toString();
- if(clean.href!==location.href)history.replaceState(history.state,'',clean);
- await album({watch,clearGrid,pick,api,token,service,fragment,lang,t,photoURL,preview,release,savePhoto,formDownload,setStatus,recover,
+ history.replaceState({...history.state,galleryLanguage:lang},'',clean);
+ await album({watch,clearGrid,pick,api,token,service,fragment,lang,locale,t,photoURL,preview,release,savePhoto,formDownload,setStatus,recover,
   setPhotos:items=>{photos=items},desktop:!phone.matches,ui})
 }
 function addressEntry(){

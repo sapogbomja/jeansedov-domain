@@ -2,7 +2,7 @@ import {bytes,weight} from './sizes.js?v=19';
 import {qr} from './qr.js?v=6';
 
 const labels={
- ru:['Отзыв','Поделиться','Скачать','Избранное','Контакты','Фотограф Жан','Оставьте отзыв','Пожалуйста, напишите ваш отзыв, это очень очень важно для моей работы)','Ваше имя','Ссылка на соцсеть (необязательно)','Ваш отзыв','Минимальная длина отзыва — 30 символов','Отправить','Спасибо за отзыв!','Скопировать ссылку','Отправить ссылку','Открыть на другом устройстве','Скопировано','Весь проект','Все файлы и папки','Отбор фотографий','Продолжить','Жан','Фотограф','Нельзяграм','Сохранить контакт','Перейти на сайт','Все фотографии','Отмечайте фотографии сердечком','Попробуйте ещё раз через 30 секунд','Наверх','К фотографиям'],
+ ru:['Отзыв','Поделиться','Скачать','Избранное','Контакты','Фотограф Жан','Оставьте отзыв','Пожалуйста, напишите ваш отзыв, это очень очень важно для моей работы)','Ваше имя','Ссылка на соцсеть (необязательно)','Ваш отзыв','Минимальная длина отзыва — 30 символов','Отправить','Спасибо за отзыв!','Скопировать ссылку','Отправить ссылку','Открыть на другом устройстве','Скопировано','Весь проект','Все файлы и папки','Отбор фотографий','Продолжить','Жан','Фотограф','Instagram','Сохранить контакт','Перейти на сайт','Все фотографии','Отмечайте фотографии сердечком','Попробуйте ещё раз через 30 секунд','Наверх','К фотографиям'],
  es:['Reseña','Compartir','Descargar','Favoritas','Contacto','Fotógrafo Jean','Deja tu reseña','Tu opinión es muy importante para mi trabajo.','Tu nombre','Red social (opcional)','Tu reseña','Mínimo 30 caracteres','Enviar','¡Gracias por tu reseña!','Copiar enlace','Enviar enlace','Abrir en otro dispositivo','Copiado','Todo el proyecto','Todos los archivos y carpetas','Selección de fotos','Continuar','Jean','Fotógrafo','Instagram','Guardar contacto','Visitar sitio web','Todas las fotos','Marca las fotos con el corazón','Inténtalo de nuevo en 30 segundos','Inicio','Ver fotos'],
  en:['Review','Share','Download','Favorites','Contact','Photographer Jean','Leave a review','Your feedback means a lot to me.','Your name','Social link (optional)','Your review','At least 30 characters','Send','Thank you for your review!','Copy link','Send link','Open on another device','Copied','Entire project','All files and folders','Photo selection','Continue','Jean','Photographer','Instagram','Save contact','Visit website','All photos','Tap the heart to mark favorites','Please try again in 30 seconds','Back to top','View photos'],
  pt:['Avaliar','Compartilhar','Baixar','Favoritas','Contato','Fotógrafo Jean','Deixe uma avaliação','Sua opinião é muito importante para o meu trabalho.','Seu nome','Rede social (opcional)','Seu comentário','Mínimo de 30 caracteres','Enviar','Obrigado pela avaliação!','Copiar link','Enviar link','Abrir em outro dispositivo','Copiado','Projeto inteiro','Todos os arquivos e pastas','Seleção de fotos','Continuar','Jean','Fotógrafo','Instagram','Salvar contato','Visitar o site','Todas as fotos','Marque as fotos com o coração','Tente novamente em 30 segundos','Início','Ver fotos']
@@ -24,10 +24,30 @@ const paths={
 };
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const action=(id,k,label,style='')=>'<button class="'+style+'" id="'+id+'" aria-label="'+label+'">'+icon(k)+'</button>';
-export async function album({watch,clearGrid,pick,api,token,service,fragment,lang,t,photoURL,preview,savePhoto,formDownload,setStatus,recover,setPhotos,release,desktop,ui}){
+export async function album({watch,clearGrid,pick,api,token,service,fragment,lang,locale,t,photoURL,preview,savePhoto,formDownload,setStatus,recover,setPhotos,release,desktop,ui}){
  const L=labels[lang],main=pick('main'),status=pick('#status'),language=pick('#language');
  ui();
  const quality=pick("#quality");quality.hidden=true;document.body.append(quality);main.replaceChildren(status);
+ const chooser=document.createElement('label');
+ const prompt={ru:'Выберите язык',es:'Elige tu idioma',en:'Choose language',pt:'Escolha o idioma'}[lang];
+ chooser.id='chooseLanguage';language.ariaLabel=prompt;
+ chooser.append(prompt,language);document.body.append(chooser);
+ language.onchange=()=>{
+  const next=new URL(location.href),params=new URLSearchParams(next.hash.slice(1));
+  params.set('ui',language.value);next.hash=params.toString();
+  history.replaceState({...history.state,galleryLanguage:language.value},'',next);
+  location.reload()
+ };
+ const standard=[
+  {en:'Photos',es:'Fotografías',pt:'Fotos',ru:'Фотографии'},
+  {en:'Videos',es:'Videos',pt:'Vídeos',ru:'Видео'},
+  {en:'All photos',es:'Todas las fotos',pt:'Todas as fotos',ru:'Все фотографии'}
+ ];
+ function localTitle(value){
+  const name=value?.trim().toLowerCase();
+  if(['фото','fotos','fotografias'].includes(name))return standard[0][lang];
+  return standard.find(row=>Object.values(row).some(v=>v.toLowerCase()===name))?.[lang]||value
+ }
  setStatus(t('loading'));
  let info,groups=[],items=[];
  try{
@@ -36,7 +56,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
   groups=await Promise.all(info.folders.map(async f=>{
    const {photos}=await api('/api/share/folders/'+encodeURIComponent(f.id));
    photos.sort((a,b)=>a.displayName.localeCompare(b.displayName,lang,{numeric:true}));
-   return {...f,photos}
+   return {...f,title:localTitle(f.title),photos}
   }));
   const used=new Set();
   for(const g of groups){
@@ -51,7 +71,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  if(!items.length)return setStatus(t('empty'));
  setPhotos(items);
  window.dispatchEvent(new Event('gallery-ready'));
- const title=info.title||groups[0].title;
+ const title=localTitle(info.title)||groups[0].title;
  const base='https://jeansedov.com/gallery/#s='+token;
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
  const key='album:'+Array.from(new Uint8Array(hash).slice(0,16)).join('.');
@@ -96,7 +116,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  }[lang];
  if(info.availableUntil){
   const date=document.createElement('time');date.dateTime=new Date(info.availableUntil).toISOString();
-  date.textContent=copy[0]+' '+new Date(info.availableUntil).toLocaleDateString(lang,{dateStyle:'long',timeZone:'America/Mexico_City'});
+  date.textContent=copy[0]+' '+new Intl.DateTimeFormat(locale,{dateStyle:'long',timeZone:'America/Mexico_City'}).format(new Date(info.availableUntil));
   pick('#hero h1').after(date)
  }
  pick('#hero h1').textContent=title;
@@ -113,10 +133,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  for(const b of light.querySelectorAll('button'))b.title=b.getAttribute('aria-label');
  const settings=document.createElement('label');
  settings.append(quality);quality.hidden=false;quality.setAttribute('aria-label',t('quality'));
- const chooser=document.createElement('label');
- chooser.id='chooseLanguage';chooser.append({ru:'Выберите язык',es:'Elige tu idioma',en:'Choose language',pt:'Escolha o idioma'}[lang],language);
  hero.append(chooser);pick('#end').append(settings);
- language.onchange=()=>{history.replaceState({...history.state,galleryLanguage:language.value},'');location.reload()};
  // Detect only centered white mats on all four sides. Work on a small,
  // disposable copy in this browser. The download and source URL stay intact.
  const frames=new Map();
@@ -465,7 +482,7 @@ export async function album({watch,clearGrid,pick,api,token,service,fragment,lan
  function contact(){
   panel('',`<div id="identity"><img alt="Jean Sedov" src="/photos/wfolio-about.jpg"><strong>${L[22]}</strong>${L[23]}
   <a class="number" href="tel:+525664220543">+525664220543</a>
-  <a class="wide" href="https://wa.me/525664220543?text=Hola%2C%20Jean.%20Tengo%20una%20pregunta%20sobre%20mi%20galer%C3%ADa." rel="noreferrer">${icon('wa')}WhatsApp</a>
+  <a class="wide" href="https://wa.me/525664220543?text=${encodeURIComponent({en:'Hi Jean, I have a question about my gallery.',es:'Hola, Jean. Tengo una pregunta sobre mi galería.',ru:'Жан, здравствуйте! У меня вопрос по галерее.',pt:'Olá, Jean. Tenho uma pergunta sobre a minha galeria.'}[lang])}" rel="noreferrer">${icon('wa')}WhatsApp</a>
   <a class="wide" href="https://www.instagram.com/sedov55/" rel="noreferrer">${icon('link')}${L[24]}</a>
   ${wide('vcard',L[25],true)}<a class="site" href="/">${L[26]}</a></div>`,'contact');
   pick('#vcard').onclick=()=>{
