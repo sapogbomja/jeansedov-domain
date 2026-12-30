@@ -67,7 +67,47 @@ function renderSessionGrid() {
 }
 function localizePages(){if(currentPage==='sessions')renderSessionGrid();const data=pageCopy[lang];document.querySelectorAll('[data-copy]').forEach(x=>x.textContent=data[x.dataset.copy]);for(const key of ['home','series','photographer','about','name']){const node=document.querySelector('[data-nav="'+key+'"]');if(node&&data[key])node.textContent=data[key]}for(const page of customPages){const name=page.title[lang]||page.title.ru||'';const heading=document.querySelector('[data-custom-title="'+page.id+'"]');const link=menuNodes['custom:'+page.id];if(heading)heading.textContent=name;if(link)link.textContent=name;page.blocks.forEach((block,i)=>{if(block.type==='text'){const node=document.querySelector('[data-custom-text="'+page.id+':'+i+'"]');if(node)node.textContent=block.text[lang]||block.text.ru||''}})}try{localStorage.setItem('site-language',lang)}catch{}}
 function setVisibleSections(page){if(sectionsByPage[page].includes('feed'))renderFeed();const ids=['feed','hero','about','home-contact','stories','service-cover','wedding-packages','sessions','session-grid','reviews','extras','contact',...customPages.map(p=>'custom-'+p.id)];for(const id of ids){const node=document.getElementById(id);node?.classList.toggle('route-hidden',!sectionsByPage[page].includes(id))}}
-function drawPage(){if(!viewer.hidden)closeViewer();let path=location.hash.slice(1)||'/';let story=path.match(/^\/story\/([a-z0-9-]+)$/);if(story){currentPage=pageBeforeStory='stories';setVisibleSections(currentPage);const index=/^\d+$/.test(story[1])?Number(story[1]):portfolio.findIndex(album=>album.id===story[1]);if(index>=0&&index<portfolio.length){if(!document.querySelector('#overlay').classList.contains('open')||lastAlbumIndex!==index)showStory(index);return}location.hash='#/';return}
+// Apply the owner's published selection before drawing a gallery or its cover.
+let visibilityReady=false, visibilityLoading=false;
+async function loadStoryVisibility(){
+ if(visibilityLoading)return;
+ visibilityLoading=true;
+ const albums=document.querySelector('#albums');
+ albums.replaceChildren();
+ albums.setAttribute('aria-busy','true');
+ try{
+  const response=await fetch('https://jean-gallery-security-test.sapogbomja.chatgpt.site/api/share/story-visibility',{
+   credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)
+  });
+  if(!response.ok)throw Error();
+  const selection=await response.json();
+  for(const album of portfolio){
+   const hidden=new Set(selection[album.id]?.hidden||[]);
+   if(hidden.size)album.images=album.images.filter(path=>!hidden.has(path));
+  }
+  visibilityReady=true;window.storySelectionPending=false;
+  render();
+  localizePages();
+  if(/^#\/stor(y\/|ies)/.test(location.hash))drawPage();
+  updateHeaderTheme();
+ }catch{
+  const retry=document.createElement('button');
+  retry.textContent=({ru:'Не удалось загрузить серии. Повторить',es:'Volver a cargar las historias',en:'Retry loading stories',pt:'Recarregar histórias',zh:'重新加载'})[lang];
+  retry.onclick=loadStoryVisibility;
+  albums.replaceChildren(retry);
+ }finally{
+  visibilityLoading=false;
+  albums.removeAttribute('aria-busy');
+ }
+}
+function drawPage(){
+ if(!visibilityReady&&/^#\/stor(y\/|ies)/.test(location.hash)){
+  currentPage='stories';
+  setVisibleSections('stories');
+  loadStoryVisibility();
+  return;
+ }
+ if(!viewer.hidden)closeViewer();let path=location.hash.slice(1)||'/';let story=path.match(/^\/story\/([a-z0-9-]+)$/);if(story){currentPage=pageBeforeStory='stories';setVisibleSections(currentPage);const index=/^\d+$/.test(story[1])?Number(story[1]):portfolio.findIndex(album=>album.id===story[1]);if(index>=0&&index<portfolio.length){if(!document.querySelector('#overlay').classList.contains('open')||lastAlbumIndex!==index)showStory(index);return}location.hash='#/';return}
  if(document.querySelector('#overlay').classList.contains('open'))originalClose();
  const route=path.split('?')[0];const custom=route.match(/^\/page\/(page-[a-z0-9-]+)$/);const page=custom&&sectionsByPage['page/'+custom[1]]?'page/'+custom[1]:route==='/stories'?'stories':route==='/services'?'services':route==='/sessions'?'sessions':route==='/reviews'?'reviews':'home';currentPage=page;
  setVisibleSections(page);
