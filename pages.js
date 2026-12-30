@@ -112,7 +112,7 @@ function drawPage(){
   loadStoryVisibility();
   return;
  }
- if(!viewer.hidden)closeViewer();let path=location.hash.slice(1)||'/';let story=path.match(/^\/story\/([a-z0-9-]+)$/);if(story){currentPage=pageBeforeStory='stories';setVisibleSections(currentPage);const index=/^\d+$/.test(story[1])?Number(story[1]):portfolio.findIndex(album=>album.id===story[1]);if(index>=0&&index<portfolio.length){if(!document.querySelector('#overlay').classList.contains('open')||lastAlbumIndex!==index)showStory(index);return}location.hash='#/';return}
+ if(!viewer.hidden)closeViewer();let path=location.hash.slice(1)||'/';let story=path.match(/^\/story\/([a-z0-9-]+)$/);if(story){if(story[1]==='i-said-yes')story[1]='german-alina';currentPage=pageBeforeStory='stories';setVisibleSections(currentPage);const index=/^\d+$/.test(story[1])?Number(story[1]):portfolio.findIndex(album=>album.id===story[1]);if(index>=0&&index<portfolio.length){if(!document.querySelector('#overlay').classList.contains('open')||lastAlbumIndex!==index)showStory(index);return}location.hash='#/';return}
  if(document.querySelector('#overlay').classList.contains('open'))originalClose();
  const route=path.split('?')[0];const custom=route.match(/^\/page\/(page-[a-z0-9-]+)$/);const page=custom&&sectionsByPage['page/'+custom[1]]?'page/'+custom[1]:route==='/stories'?'stories':route==='/services'?'services':route==='/sessions'?'sessions':route==='/reviews'?'reviews':'home';currentPage=page;
  setVisibleSections(page);
