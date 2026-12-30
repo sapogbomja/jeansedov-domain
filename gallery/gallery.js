@@ -464,4 +464,14 @@ function addressEntry(){
 window.addEventListener('hashchange',()=>location.reload());
 const initial=addressEntry();
 if(initial)await openGallery(initial);
-else recover('missing');
+else if(!location.hash && !location.search){
+ // An empty gallery URL can be a shortcut to the photographer's workspace.
+ // Never forward a share fragment, including a malformed or late-arriving one.
+ let editorBrowser=false;
+ try{editorBrowser=localStorage.getItem('jean.editorEntry')==='pages'}catch{}
+ if(editorBrowser){
+  setTimeout(()=>{
+   if(!location.hash && !location.search)location.replace('/editor/');
+  },1200);
+ }else recover('missing');
+}else recover('missing');
