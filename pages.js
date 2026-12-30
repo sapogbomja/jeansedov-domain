@@ -82,6 +82,11 @@ async function loadStoryVisibility(){
   if(!response.ok)throw Error();
   const selection=await response.json();
   for(const album of portfolio){
+   const order=selection[album.id]?.order;
+   if(Array.isArray(order)){
+    const rank=new Map(order.map((src,i)=>[src,i]));
+    album.images.sort((a,b)=>(rank.get(a)??order.length)-(rank.get(b)??order.length));
+   }
    const hidden=new Set(selection[album.id]?.hidden||[]);
    if(hidden.size)album.images=album.images.filter(path=>!hidden.has(path));
   }
